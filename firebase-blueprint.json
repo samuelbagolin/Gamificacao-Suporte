@@ -1,0 +1,76 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile and performance data",
+      "type": "object",
+      "properties": {
+        "nome": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "tipo": { "type": "string", "enum": ["admin", "líder", "colaborador"] },
+        "equipe": { "type": "string" },
+        "setor": { "type": "string" },
+        "saldo_creditos": { "type": "number" },
+        "pontos_totais": { "type": "number" }
+      },
+      "required": ["nome", "email", "tipo", "saldo_creditos", "pontos_totais"]
+    },
+    "Atividade": {
+      "title": "Atividade",
+      "description": "Activity registration for credit accumulation",
+      "type": "object",
+      "properties": {
+        "user_id": { "type": "string" },
+        "tipo_atividade": { "type": "string" },
+        "anexo_url": { "type": "string" },
+        "status": { "type": "string", "enum": ["pendente", "aprovado", "recusado"] },
+        "creditos": { "type": "number" },
+        "data": { "type": "string", "format": "date-time" },
+        "observacao": { "type": "string" }
+      },
+      "required": ["user_id", "tipo_atividade", "status", "creditos", "data"]
+    },
+    "Premio": {
+      "title": "Premio",
+      "description": "Available rewards in the store",
+      "type": "object",
+      "properties": {
+        "nome": { "type": "string" },
+        "creditos_necessarios": { "type": "number" },
+        "ativo": { "type": "boolean" },
+        "quantidade": { "type": "number" }
+      },
+      "required": ["nome", "creditos_necessarios", "ativo", "quantidade"]
+    },
+    "Resgate": {
+      "title": "Resgate",
+      "description": "Reward redemption request",
+      "type": "object",
+      "properties": {
+        "user_id": { "type": "string" },
+        "premio_id": { "type": "string" },
+        "status": { "type": "string", "enum": ["pendente", "aprovado", "entregue"] },
+        "data": { "type": "string", "format": "date-time" }
+      },
+      "required": ["user_id", "premio_id", "status", "data"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profiles"
+    },
+    "/atividades/{atividadeId}": {
+      "schema": "Atividade",
+      "description": "Activity logs"
+    },
+    "/premios/{premioId}": {
+      "schema": "Premio",
+      "description": "Reward catalog"
+    },
+    "/resgates/{resgateId}": {
+      "schema": "Resgate",
+      "description": "Redemption history"
+    }
+  }
+}

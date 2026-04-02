@@ -1,0 +1,823 @@
+import { useState, useEffect } from 'react';
+import { collection, query, where, onSnapshot, doc, updateDoc, increment, addDoc, Timestamp, deleteDoc, getDoc, getDocs, setDoc } from 'firebase/firestore';
+import { initializeApp, getApp, getApps } from 'firebase/app';
+import { getAuth, createUserWithEmailAndPassword, signOut as signOutAuth } from 'firebase/auth';
+import { db } from '../firebase';
+import firebaseConfig from '../../firebase-applet-config.json';
+import { User, Atividade, Premio, Resgate, UserRole } from '../types';
+import { CheckCircle, XCircle, Users, Gift, Clock, ShieldCheck, Plus, Trash2, Edit2, ExternalLink, Award, Trophy } from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
+import React from 'react';
+
+interface AdminPanelProps {
+  userData: User | null;
+}
+
+export default function AdminPanel({ userData }: AdminPanelProps) {
+  const [activeTab, setActiveTab] = useState('atividades');
+  const [users, setUsers] = useState<User[]>([]);
+  const [activities, setActivities] = useState<Atividade[]>([]);
+  const [premios, setPremios] = useState<Premio[]>([]);
+  const [resgates, setResgates] = useState<Resgate[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  // New Prize Form
+  const [showPrizeForm, setShowPrizeForm] = useState(false);
+  const [newPrize, setNewPrize] = useState({ nome: '', creditos_necessarios: 0, foto_url: '', quantidade: 0 });
+
+  // New User Form
+  const [showUserForm, setShowUserForm] = useState(false);
+  const [newUser, setNewUser] = useState({ nome: '', email: '', password: '', tipo: 'colaborador' as UserRole, equipe: '', setor: '', foto_url: '' });
+
+  // Editing states
+  const [editingUser, setEditingUser] = useState<User | null>(null);
+  const [editingPrize, setEditingPrize] = useState<Premio | null>(null);
+
+  useEffect(() => {
+    if (!userData || (userData.tipo !== 'admin' && userData.tipo !== 'líder')) return;
+
+    const unsubUsers = onSnapshot(collection(db, 'users'), (snapshot) => {
+      setUsers(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as User)));
+    });
+
+    const unsubActivities = onSnapshot(query(collection(db, 'atividades'), where('status', '==', 'pendente')), (snapshot) => {
+      setActivities(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Atividade)));
+    });
+
+    const unsubPremios = onSnapshot(collection(db, 'premios'), (snapshot) => {
+      setPremios(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Premio)));
+    });
+
+    const unsubResgates = onSnapshot(query(collection(db, 'resgates'), where('status', '!=', 'entregue')), (snapshot) => {
+      setResgates(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Resgate)));
+    });
+
+    setLoading(false);
+    return () => {
+      unsubUsers();
+      unsubActivities();
+      unsubPremios();
+      unsubResgates();
+    };
+  }, [userData]);
+
+  const handleProcessWeeklyBonuses = async () => {
+    if (userData?.tipo !== 'admin') {
+      alert('Apenas administradores podem processar bônus semanais.');
+      return;
+    }
+    // This is a simplified version for the demo
+    // In a real app, this would be a cloud function
+    try {
+      const teams: { [key: string]: number } = {};
+      users.forEach(u => {
+        if (u.equipe) {
+          teams[u.equipe] = (teams[u.equipe] || 0) + u.saldo_creditos;
+        }
+      });
+
+      // 1. Bonus for average > 50
+      // 2. Bonus for best team
+      let bestTeam = '';
+      let maxCredits = -1;
+
+      for (const team in teams) {
+        if (teams[team] > maxCredits) {
+          maxCredits = teams[team];
+          bestTeam = team;
+        }
+
+        // Find leaders of this team
+        const teamLeaders = users.filter(u => u.equipe === team && u.tipo === 'líder');
+        for (const leader of teamLeaders) {
+          if (teams[team] >= 50) {
+            await updateDoc(doc(db, 'users', leader.id), { 
+              saldo_creditos: increment(20),
+              pontos_totais: increment(20)
+            });
+          }
+        }
+      }
+
+      if (bestTeam) {
+        const bestTeamLeaders = users.filter(u => u.equipe === bestTeam && u.tipo === 'líder');
+        for (const leader of bestTeamLeaders) {
+          await updateDoc(doc(db, 'users', leader.id), { 
+            saldo_creditos: increment(30),
+            pontos_totais: increment(30)
+          });
+        }
+      }
+
+      alert('Bônus semanais processados com sucesso!');
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleApproveActivity = async (activity: Atividade) => {
+    if (userData?.tipo !== 'admin' && userData?.tipo !== 'líder') return;
+    try {
+      const activityRef = doc(db, 'atividades', activity.id);
+      await updateDoc(activityRef, { status: 'aprovado' });
+
+      const userRef = doc(db, 'users', activity.user_id);
+      await updateDoc(userRef, { 
+        saldo_creditos: increment(activity.creditos),
+        pontos_totais: increment(activity.creditos)
+      });
+
+      // Leader Bonus Logic (10% to leader)
+      const userDoc = await getDoc(userRef);
+      const user = userDoc.data() as User;
+      if (user.equipe) {
+        const leadersQuery = query(collection(db, 'users'), where('equipe', '==', user.equipe), where('tipo', '==', 'líder'));
+        const leadersSnapshot = await getDocs(leadersQuery);
+        leadersSnapshot.docs.forEach(async (leaderDoc) => {
+          const leaderRef = doc(db, 'users', leaderDoc.id);
+          const bonus = activity.creditos * 0.1;
+          await updateDoc(leaderRef, { 
+            saldo_creditos: increment(bonus),
+            pontos_totais: increment(bonus)
+          });
+        });
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleRejectActivity = async (activityId: string) => {
+    await updateDoc(doc(db, 'atividades', activityId), { status: 'recusado' });
+  };
+
+  const handleApproveResgate = async (resgateId: string) => {
+    await updateDoc(doc(db, 'resgates', resgateId), { status: 'aprovado' });
+  };
+
+  const handleDeliverResgate = async (resgateId: string) => {
+    await updateDoc(doc(db, 'resgates', resgateId), { status: 'entregue' });
+  };
+
+  const handleAddPrize = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await addDoc(collection(db, 'premios'), {
+      ...newPrize,
+      ativo: true
+    });
+    setNewPrize({ nome: '', creditos_necessarios: 0, foto_url: '', quantidade: 0 });
+    setShowPrizeForm(false);
+  };
+
+  const handleAddUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      // Create user in Firebase Auth using a secondary app instance
+      // to avoid logging out the current admin user
+      const secondaryAppName = `secondary-app-${Date.now()}`;
+      const secondaryApp = initializeApp(firebaseConfig, secondaryAppName);
+      const secondaryAuth = getAuth(secondaryApp);
+
+      const userCredential = await createUserWithEmailAndPassword(secondaryAuth, newUser.email, newUser.password);
+      const uid = userCredential.user.uid;
+
+      // Sign out from secondary app
+      await signOutAuth(secondaryAuth);
+
+      // Save user data in Firestore with the UID from Auth
+      await setDoc(doc(db, 'users', uid), {
+        id: uid,
+        nome: newUser.nome,
+        email: newUser.email,
+        tipo: newUser.tipo,
+        equipe: newUser.equipe,
+        setor: newUser.setor,
+        foto_url: newUser.foto_url,
+        saldo_creditos: 0,
+        pontos_totais: 0,
+      });
+
+      alert('Usuário criado com sucesso no Firebase Auth e Firestore!');
+      setNewUser({ nome: '', email: '', password: '', tipo: 'colaborador', equipe: '', setor: '', foto_url: '' });
+      setShowUserForm(false);
+    } catch (err: any) {
+      console.error(err);
+      alert(`Erro ao criar usuário: ${err.message}`);
+    }
+  };
+
+  const handleDeletePrize = async (id: string) => {
+    if (userData?.tipo !== 'admin') {
+      alert('Apenas administradores podem excluir prêmios.');
+      return;
+    }
+    try {
+      await deleteDoc(doc(db, 'premios', id));
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleUpdatePrize = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingPrize) return;
+    try {
+      const prizeRef = doc(db, 'premios', editingPrize.id);
+      await updateDoc(prizeRef, {
+        nome: editingPrize.nome,
+        creditos_necessarios: editingPrize.creditos_necessarios,
+        quantidade: editingPrize.quantidade,
+        foto_url: editingPrize.foto_url
+      });
+      setEditingPrize(null);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleDeleteUser = async (id: string) => {
+    if (userData?.tipo !== 'admin') {
+      alert('Apenas administradores podem excluir usuários.');
+      return;
+    }
+    try {
+      await deleteDoc(doc(db, 'users', id));
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleUpdateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUser) return;
+    try {
+      const userRef = doc(db, 'users', editingUser.id);
+      await updateDoc(userRef, {
+        nome: editingUser.nome,
+        email: editingUser.email,
+        equipe: editingUser.equipe,
+        setor: editingUser.setor,
+        foto_url: editingUser.foto_url,
+        tipo: editingUser.tipo
+      });
+      setEditingUser(null);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleUpdateUserRole = async (userId: string, role: UserRole) => {
+    await updateDoc(doc(db, 'users', userId), { tipo: role });
+  };
+
+  const tabs = [
+    { id: 'atividades', label: 'Atividades', icon: Clock, count: activities.length },
+    { id: 'resgates', label: 'Resgates', icon: Gift, count: resgates.length },
+    { id: 'usuarios', label: 'Usuários', icon: Users, count: users.length },
+    { id: 'premios', label: 'Prêmios', icon: Award, count: premios.length },
+  ];
+
+  return (
+    <div className="space-y-8">
+      <header className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Painel de Administração 🛡️</h1>
+          <p className="text-slate-500 dark:text-slate-400 mt-1">Gerencie usuários, aprove atividades e controle o estoque de prêmios.</p>
+        </div>
+        {userData?.tipo === 'admin' && (
+          <button
+            onClick={handleProcessWeeklyBonuses}
+            className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white font-bold rounded-xl shadow-lg shadow-amber-100 dark:shadow-none transition-all flex items-center gap-2 text-sm"
+          >
+            <Trophy className="w-4 h-4" />
+            Processar Bônus Semanais
+          </button>
+        )}
+      </header>
+
+      <div className="flex flex-wrap gap-2 p-1 bg-slate-100 dark:bg-slate-800 rounded-2xl w-fit">
+        {tabs.map((tab) => (
+          <button
+            key={tab.id}
+            onClick={() => setActiveTab(tab.id)}
+            className={`px-6 py-2.5 rounded-xl text-sm font-bold transition-all flex items-center gap-2 ${
+              activeTab === tab.id
+                ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-400 shadow-sm'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+            }`}
+          >
+            <tab.icon className="w-4 h-4" />
+            {tab.label}
+            {tab.count > 0 && (
+              <span className={`px-1.5 py-0.5 rounded-full text-[10px] ${
+                activeTab === tab.id ? 'bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300' : 'bg-slate-200 dark:bg-slate-600 text-slate-600 dark:text-slate-300'
+              }`}>
+                {tab.count}
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-sm shadow-slate-200/50 dark:shadow-none overflow-hidden transition-colors">
+        {activeTab === 'atividades' && (
+          <div className="divide-y divide-slate-50 dark:divide-slate-800">
+            {activities.length === 0 ? (
+              <div className="p-20 text-center text-slate-400 dark:text-slate-500">Nenhuma atividade pendente de aprovação.</div>
+            ) : (
+              activities.map((activity) => (
+                <div key={activity.id} className="p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div className="flex items-start gap-4">
+                    {activity.userPhoto ? (
+                      <img src={activity.userPhoto} alt={activity.userName} className="w-12 h-12 rounded-full object-cover border-2 border-indigo-500" />
+                    ) : (
+                      <div className="w-12 h-12 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-700 dark:text-slate-300 font-bold flex-shrink-0">
+                        {activity.userName?.charAt(0).toUpperCase()}
+                      </div>
+                    )}
+                    <div>
+                      <p className="text-sm font-bold text-slate-900 dark:text-white">{activity.userName}</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">{activity.tipo_atividade} • {activity.creditos} pts</p>
+                      {activity.observacao && <p className="text-xs text-slate-400 dark:text-slate-500 mt-1 italic">"{activity.observacao}"</p>}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    {activity.anexo_url && (
+                      <a href={activity.anexo_url} target="_blank" rel="noreferrer" className="p-2 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 rounded-xl transition-colors flex items-center gap-1 text-xs font-bold">
+                        <ExternalLink className="w-4 h-4" />
+                        Ver Anexo
+                      </a>
+                    )}
+                    <button
+                      onClick={() => handleRejectActivity(activity.id)}
+                      className="p-2 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/10 rounded-xl transition-colors"
+                      title="Recusar"
+                    >
+                      <XCircle className="w-6 h-6" />
+                    </button>
+                    <button
+                      onClick={() => handleApproveActivity(activity)}
+                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-lg shadow-emerald-100 dark:shadow-none transition-all flex items-center gap-2 text-sm"
+                    >
+                      <CheckCircle className="w-4 h-4" />
+                      Aprovar
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {activeTab === 'resgates' && (
+          <div className="divide-y divide-slate-50 dark:divide-slate-800">
+            {resgates.length === 0 ? (
+              <div className="p-20 text-center text-slate-400 dark:text-slate-500">Nenhum pedido de resgate pendente.</div>
+            ) : (
+              resgates.map((resgate) => (
+                <div key={resgate.id} className="p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div className="flex items-start gap-4">
+                    <div className="w-12 h-12 rounded-full bg-indigo-50 dark:bg-indigo-900/20 flex items-center justify-center text-indigo-700 dark:text-indigo-400 font-bold flex-shrink-0">
+                      <Gift className="w-6 h-6" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-bold text-slate-900 dark:text-white">{resgate.userName}</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Resgate: {resgate.premioName}</p>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 mt-1">Status: {resgate.status}</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    {resgate.status === 'pendente' ? (
+                      <button
+                        onClick={() => handleApproveResgate(resgate.id)}
+                        className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-lg shadow-indigo-100 dark:shadow-none transition-all text-sm"
+                      >
+                        Aprovar Pedido
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => handleDeliverResgate(resgate.id)}
+                        className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-lg shadow-emerald-100 transition-all text-sm"
+                      >
+                        Marcar como Entregue
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {activeTab === 'usuarios' && (
+          <div className="p-6 space-y-6">
+            <div className="flex justify-between items-center">
+              <h3 className="font-bold text-slate-900 dark:text-white">Gestão de Usuários</h3>
+              <button
+                onClick={() => setShowUserForm(true)}
+                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-lg shadow-indigo-100 dark:shadow-none transition-all flex items-center gap-2 text-sm"
+              >
+                <Plus className="w-4 h-4" />
+                Criar Usuário
+              </button>
+            </div>
+
+            {showUserForm && (
+              <motion.form
+                initial={{ opacity: 0, y: -10 }}
+                animate={{ opacity: 1, y: 0 }}
+                onSubmit={handleAddUser}
+                className="p-6 bg-slate-50 dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
+              >
+                <div className="md:col-span-1">
+                  <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">Nome</label>
+                  <input
+                    type="text"
+                    value={newUser.nome}
+                    onChange={(e) => setNewUser({ ...newUser, nome: e.target.value })}
+                    className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">Email</label>
+                  <input
+                    type="email"
+                    value={newUser.email}
+                    onChange={(e) => setNewUser({ ...newUser, email: e.target.value })}
+                    className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">Senha Padrão</label>
+                  <input
+                    type="password"
+                    value={newUser.password}
+                    onChange={(e) => setNewUser({ ...newUser, password: e.target.value })}
+                    className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                    required
+                    minLength={6}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">Perfil</label>
+                  <select
+                    value={newUser.tipo}
+                    onChange={(e) => setNewUser({ ...newUser, tipo: e.target.value as UserRole })}
+                    className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                  >
+                    <option value="colaborador">Colaborador</option>
+                    <option value="líder">Líder</option>
+                    <option value="admin">Admin</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">Equipe</label>
+                  <input
+                    type="text"
+                    value={newUser.equipe}
+                    onChange={(e) => setNewUser({ ...newUser, equipe: e.target.value })}
+                    className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">Setor</label>
+                  <input
+                    type="text"
+                    value={newUser.setor}
+                    onChange={(e) => setNewUser({ ...newUser, setor: e.target.value })}
+                    className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">Link da Foto</label>
+                  <input
+                    type="url"
+                    value={newUser.foto_url}
+                    onChange={(e) => setNewUser({ ...newUser, foto_url: e.target.value })}
+                    className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                  />
+                </div>
+                <div className="md:col-span-2 lg:col-span-3 flex gap-2 justify-end">
+                  <button type="button" onClick={() => setShowUserForm(false)} className="px-6 py-2 bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 font-bold rounded-xl border border-slate-200 dark:border-slate-700">Cancelar</button>
+                  <button type="submit" className="px-8 py-2 bg-indigo-600 text-white font-bold rounded-xl shadow-md">Criar Usuário</button>
+                </div>
+              </motion.form>
+            )}
+
+            {editingUser && (
+              <motion.form
+                initial={{ opacity: 0, y: -10 }}
+                animate={{ opacity: 1, y: 0 }}
+                onSubmit={handleUpdateUser}
+                className="p-6 bg-indigo-50 dark:bg-indigo-900/20 rounded-2xl border border-indigo-200 dark:border-indigo-800 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
+              >
+                <div className="md:col-span-1">
+                  <label className="block text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase mb-1">Nome</label>
+                  <input
+                    type="text"
+                    value={editingUser.nome || ''}
+                    onChange={(e) => setEditingUser({ ...editingUser, nome: e.target.value })}
+                    className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase mb-1">Email</label>
+                  <input
+                    type="email"
+                    value={editingUser.email || ''}
+                    onChange={(e) => setEditingUser({ ...editingUser, email: e.target.value })}
+                    className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase mb-1">Perfil</label>
+                  <select
+                    value={editingUser.tipo || 'colaborador'}
+                    onChange={(e) => setEditingUser({ ...editingUser, tipo: e.target.value as UserRole })}
+                    className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                  >
+                    <option value="colaborador">Colaborador</option>
+                    <option value="líder">Líder</option>
+                    <option value="admin">Admin</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase mb-1">Equipe</label>
+                  <input
+                    type="text"
+                    value={editingUser.equipe || ''}
+                    onChange={(e) => setEditingUser({ ...editingUser, equipe: e.target.value })}
+                    className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase mb-1">Setor</label>
+                  <input
+                    type="text"
+                    value={editingUser.setor || ''}
+                    onChange={(e) => setEditingUser({ ...editingUser, setor: e.target.value })}
+                    className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase mb-1">Link da Foto</label>
+                  <input
+                    type="url"
+                    value={editingUser.foto_url || ''}
+                    onChange={(e) => setEditingUser({ ...editingUser, foto_url: e.target.value })}
+                    className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                  />
+                </div>
+                <div className="md:col-span-2 lg:col-span-3 flex gap-2 justify-end">
+                  <button type="button" onClick={() => setEditingUser(null)} className="px-6 py-2 bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 font-bold rounded-xl border border-slate-200 dark:border-slate-700">Cancelar</button>
+                  <button type="submit" className="px-8 py-2 bg-indigo-600 text-white font-bold rounded-xl shadow-md">Salvar Alterações</button>
+                </div>
+              </motion.form>
+            )}
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left">
+                <thead>
+                  <tr className="bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 text-[10px] font-bold uppercase tracking-wider">
+                    <th className="px-6 py-4">Usuário</th>
+                    <th className="px-6 py-4">Setor/Equipe</th>
+                    <th className="px-6 py-4">Saldo</th>
+                    <th className="px-6 py-4">Perfil</th>
+                    <th className="px-6 py-4">Ações</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-50 dark:divide-slate-800">
+                  {users.map((user) => (
+                    <tr key={user.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
+                      <td className="px-6 py-4">
+                        <div className="flex items-center gap-3">
+                          {user.foto_url ? (
+                            <img src={user.foto_url} alt={user.nome} className="w-8 h-8 rounded-full object-cover" referrerPolicy="no-referrer" />
+                          ) : (
+                            <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-700 flex items-center justify-center text-slate-700 dark:text-slate-300 font-bold text-xs">
+                              {user.nome.charAt(0).toUpperCase()}
+                            </div>
+                          )}
+                          <div>
+                            <p className="text-sm font-bold text-slate-900 dark:text-white">{user.nome}</p>
+                            <p className="text-xs text-slate-500 dark:text-slate-400">{user.email}</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">
+                        {user.setor || 'N/A'} / {user.equipe || 'N/A'}
+                      </td>
+                      <td className="px-6 py-4 text-sm font-bold text-indigo-600 dark:text-indigo-400">{user.saldo_creditos} pts</td>
+                      <td className="px-6 py-4">
+                        <select
+                          value={user.tipo}
+                          onChange={(e) => handleUpdateUserRole(user.id, e.target.value as UserRole)}
+                          className="text-xs font-bold bg-slate-100 dark:bg-slate-700 dark:text-white border-none rounded-lg px-2 py-1 outline-none focus:ring-2 focus:ring-indigo-500"
+                          disabled={userData?.tipo !== 'admin'}
+                        >
+                          <option value="colaborador">Colaborador</option>
+                          <option value="líder">Líder</option>
+                          <option value="admin">Admin</option>
+                        </select>
+                      </td>
+                      <td className="px-6 py-4">
+                        <div className="flex items-center gap-2">
+                          <button 
+                            onClick={() => setEditingUser(user)}
+                            className="p-2 text-slate-400 hover:text-indigo-600 transition-colors"
+                            title="Editar Usuário"
+                          >
+                            <Edit2 className="w-4 h-4" />
+                          </button>
+                          {userData?.tipo === 'admin' && (
+                            <button 
+                              onClick={() => handleDeleteUser(user.id)}
+                              className="p-2 text-slate-400 hover:text-red-600 transition-colors"
+                              title="Excluir Usuário"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'premios' && (
+          <div className="p-6 space-y-6">
+            <div className="flex justify-between items-center">
+              <h3 className="font-bold text-slate-900 dark:text-white">Catálogo de Prêmios</h3>
+              <button
+                onClick={() => setShowPrizeForm(true)}
+                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-lg shadow-indigo-100 dark:shadow-none transition-all flex items-center gap-2 text-sm"
+              >
+                <Plus className="w-4 h-4" />
+                Novo Prêmio
+              </button>
+            </div>
+
+            {showPrizeForm && (
+              <motion.form
+                initial={{ opacity: 0, y: -10 }}
+                animate={{ opacity: 1, y: 0 }}
+                onSubmit={handleAddPrize}
+                className="p-6 bg-slate-50 dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 grid grid-cols-1 md:grid-cols-2 gap-4 items-end"
+              >
+                <div>
+                  <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">Nome do Prêmio</label>
+                  <input
+                    type="text"
+                    value={newPrize.nome}
+                    onChange={(e) => setNewPrize({ ...newPrize, nome: e.target.value })}
+                    className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">Créditos Necessários</label>
+                  <input
+                    type="number"
+                    value={newPrize.creditos_necessarios}
+                    onChange={(e) => setNewPrize({ ...newPrize, creditos_necessarios: parseInt(e.target.value) })}
+                    className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">Quantidade em Estoque</label>
+                  <input
+                    type="number"
+                    value={newPrize.quantidade}
+                    onChange={(e) => setNewPrize({ ...newPrize, quantidade: parseInt(e.target.value) })}
+                    className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                    required
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">Link da Foto</label>
+                  <input
+                    type="url"
+                    value={newPrize.foto_url}
+                    onChange={(e) => setNewPrize({ ...newPrize, foto_url: e.target.value })}
+                    className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                    placeholder="https://exemplo.com/imagem.jpg"
+                  />
+                </div>
+                <div className="md:col-span-2 flex gap-2 justify-end">
+                  <button type="button" onClick={() => setShowPrizeForm(false)} className="px-6 py-2 bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 font-bold rounded-xl border border-slate-200 dark:border-slate-700">Cancelar</button>
+                  <button type="submit" className="px-8 py-2 bg-indigo-600 text-white font-bold rounded-xl shadow-md">Salvar Prêmio</button>
+                </div>
+              </motion.form>
+            )}
+
+            {editingPrize && (
+              <motion.form
+                initial={{ opacity: 0, y: -10 }}
+                animate={{ opacity: 1, y: 0 }}
+                onSubmit={handleUpdatePrize}
+                className="p-6 bg-indigo-50 dark:bg-indigo-900/20 rounded-2xl border border-indigo-200 dark:border-indigo-800 grid grid-cols-1 md:grid-cols-2 gap-4 items-end"
+              >
+                <div>
+                  <label className="block text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase mb-1">Nome do Prêmio</label>
+                  <input
+                    type="text"
+                    value={editingPrize.nome || ''}
+                    onChange={(e) => setEditingPrize({ ...editingPrize, nome: e.target.value })}
+                    className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase mb-1">Créditos Necessários</label>
+                  <input
+                    type="number"
+                    value={editingPrize.creditos_necessarios || 0}
+                    onChange={(e) => setEditingPrize({ ...editingPrize, creditos_necessarios: parseInt(e.target.value) })}
+                    className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase mb-1">Quantidade em Estoque</label>
+                  <input
+                    type="number"
+                    value={editingPrize.quantidade || 0}
+                    onChange={(e) => setEditingPrize({ ...editingPrize, quantidade: parseInt(e.target.value) })}
+                    className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                    required
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="block text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase mb-1">Link da Foto</label>
+                  <input
+                    type="url"
+                    value={editingPrize.foto_url || ''}
+                    onChange={(e) => setEditingPrize({ ...editingPrize, foto_url: e.target.value })}
+                    className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                  />
+                </div>
+                <div className="md:col-span-2 flex gap-2 justify-end">
+                  <button type="button" onClick={() => setEditingPrize(null)} className="px-6 py-2 bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 font-bold rounded-xl border border-slate-200 dark:border-slate-700">Cancelar</button>
+                  <button type="submit" className="px-8 py-2 bg-indigo-600 text-white font-bold rounded-xl shadow-md">Salvar Alterações</button>
+                </div>
+              </motion.form>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {premios.map((premio) => (
+                <div key={premio.id} className="p-4 border border-slate-100 dark:border-slate-800 rounded-2xl flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">
+                  <div className="flex items-center gap-3">
+                    {premio.foto_url ? (
+                      <img src={premio.foto_url} alt={premio.nome} className="w-10 h-10 rounded-lg object-cover" />
+                    ) : (
+                      <div className="w-10 h-10 bg-slate-100 dark:bg-slate-700 rounded-lg flex items-center justify-center">
+                        <Gift className="w-5 h-5 text-slate-400" />
+                      </div>
+                    )}
+                    <div>
+                      <p className="text-sm font-bold text-slate-900 dark:text-white">{premio.nome}</p>
+                      <div className="flex items-center gap-2">
+                        <p className="text-xs font-black text-indigo-600 dark:text-indigo-400">{premio.creditos_necessarios} pts</p>
+                        <span className="text-[10px] text-slate-400 dark:text-slate-500">•</span>
+                        <p className={`text-[10px] font-bold ${premio.quantidade > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
+                          {premio.quantidade} em estoque
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => setEditingPrize(premio)}
+                      className="p-2 text-slate-300 hover:text-indigo-600 transition-colors"
+                      title="Editar Prêmio"
+                    >
+                      <Edit2 className="w-4 h-4" />
+                    </button>
+                    {userData?.tipo === 'admin' && (
+                      <button
+                        onClick={() => handleDeletePrize(premio.id)}
+                        className="p-2 text-slate-300 hover:text-red-600 transition-colors"
+                        title="Excluir Prêmio"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
