@@ -32,6 +32,8 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
   // Editing states
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [editingPrize, setEditingPrize] = useState<Premio | null>(null);
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [isResetting, setIsResetting] = useState(false);
 
   useEffect(() => {
     if (!userData || (userData.tipo !== 'admin' && userData.tipo !== 'líder')) return;
@@ -157,6 +159,48 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
 
   const handleDeliverResgate = async (resgateId: string) => {
     await updateDoc(doc(db, 'resgates', resgateId), { status: 'entregue' });
+  };
+
+  const handleResetAllScores = async () => {
+    if (userData?.tipo !== 'admin') {
+      alert('Apenas administradores podem resetar as pontuações.');
+      return;
+    }
+
+    setIsResetting(true);
+    try {
+      // 1. Reset all users
+      const usersSnapshot = await getDocs(collection(db, 'users'));
+      const userPromises = usersSnapshot.docs.map(userDoc => 
+        updateDoc(doc(db, 'users', userDoc.id), {
+          saldo_creditos: 0,
+          pontos_totais: 0
+        })
+      );
+      await Promise.all(userPromises);
+
+      // 2. Clear activities
+      const activitiesSnapshot = await getDocs(collection(db, 'atividades'));
+      const activityPromises = activitiesSnapshot.docs.map(activityDoc => 
+        deleteDoc(doc(db, 'atividades', activityDoc.id))
+      );
+      await Promise.all(activityPromises);
+
+      // 3. Clear redemptions
+      const resgatesSnapshot = await getDocs(collection(db, 'resgates'));
+      const resgatePromises = resgatesSnapshot.docs.map(resgateDoc => 
+        deleteDoc(doc(db, 'resgates', resgateDoc.id))
+      );
+      await Promise.all(resgatePromises);
+
+      alert('Sistema resetado com sucesso para produção!');
+      setShowResetConfirm(false);
+    } catch (err) {
+      console.error(err);
+      alert('Erro ao resetar sistema.');
+    } finally {
+      setIsResetting(false);
+    }
   };
 
   const handleAddPrize = async (e: React.FormEvent) => {
@@ -320,6 +364,65 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
       </div>
 
       <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-sm shadow-slate-200/50 dark:shadow-none overflow-hidden transition-colors">
+        {activeTab === 'atividades' && (
+          <div className="p-6 border-b border-slate-50 dark:border-slate-800 flex justify-between items-center bg-red-50/50 dark:bg-red-900/10">
+            <div className="flex items-center gap-2 text-red-600 dark:text-red-400">
+              <ShieldCheck className="w-5 h-5" />
+              <span className="text-sm font-bold">Zona de Perigo (Produção)</span>
+            </div>
+            <button
+              onClick={() => setShowResetConfirm(true)}
+              className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl shadow-lg shadow-red-100 dark:shadow-none transition-all text-xs flex items-center gap-2"
+            >
+              <Trash2 className="w-4 h-4" />
+              Zerar Tudo para Produção
+            </button>
+          </div>
+        )}
+
+        <AnimatePresence>
+          {showResetConfirm && (
+            <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-sm">
+              <motion.div
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.95 }}
+                className="bg-white dark:bg-slate-900 rounded-3xl p-8 w-full max-w-md shadow-2xl border border-slate-200 dark:border-slate-800"
+              >
+                <div className="flex items-center gap-3 text-red-600 mb-4">
+                  <ShieldCheck className="w-8 h-8" />
+                  <h2 className="text-2xl font-bold">Confirmação Crítica</h2>
+                </div>
+                <p className="text-slate-600 dark:text-slate-400 mb-6">
+                  Esta ação irá zerar o saldo e a pontuação total de <strong>TODOS</strong> os usuários, e excluir todas as atividades e resgates registrados.
+                  <br /><br />
+                  Tem certeza que deseja prosseguir com o reset para produção?
+                </p>
+                <div className="flex gap-3">
+                  <button
+                    onClick={() => setShowResetConfirm(false)}
+                    disabled={isResetting}
+                    className="flex-1 py-3 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold rounded-xl hover:bg-slate-200 transition-all disabled:opacity-50"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    onClick={handleResetAllScores}
+                    disabled={isResetting}
+                    className="flex-1 py-3 bg-red-600 text-white font-bold rounded-xl shadow-lg shadow-red-100 dark:shadow-none hover:bg-red-700 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+                  >
+                    {isResetting ? (
+                      <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    ) : (
+                      'Confirmar Reset'
+                    )}
+                  </button>
+                </div>
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>
+
         {activeTab === 'atividades' && (
           <div className="divide-y divide-slate-50 dark:divide-slate-800">
             {activities.length === 0 ? (
