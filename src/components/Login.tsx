@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithPopup, GoogleAuthProvider } from 'firebase/auth';
+import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'firebase/auth';
 import { auth } from '../firebase';
-import { Trophy, Mail, Lock, Chrome } from 'lucide-react';
+import { Trophy, Mail, Lock } from 'lucide-react';
 import { motion } from 'motion/react';
 import React from 'react';
 
@@ -27,15 +27,6 @@ export default function Login() {
       setError(err.message);
     } finally {
       setLoading(false);
-    }
-  };
-
-  const handleGoogleSignIn = async () => {
-    const provider = new GoogleAuthProvider();
-    try {
-      await signInWithPopup(auth, provider);
-    } catch (err: any) {
-      setError(err.message);
     }
   };
 
@@ -99,23 +90,6 @@ export default function Login() {
             {loading ? 'Carregando...' : isLogin ? 'Entrar' : 'Criar Conta'}
           </button>
         </form>
-
-        <div className="relative my-8">
-          <div className="absolute inset-0 flex items-center">
-            <div className="w-full border-t border-slate-200 dark:border-slate-800"></div>
-          </div>
-          <div className="relative flex justify-center text-sm">
-            <span className="px-2 bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400">Ou continue com</span>
-          </div>
-        </div>
-
-        <button
-          onClick={handleGoogleSignIn}
-          className="w-full py-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-semibold rounded-xl flex items-center justify-center gap-3 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all"
-        >
-          <Chrome className="w-5 h-5 text-red-500" />
-          Google
-        </button>
 
         <p className="text-center mt-8 text-sm text-slate-600 dark:text-slate-400">
           {isLogin ? 'Não tem uma conta?' : 'Já tem uma conta?'}
