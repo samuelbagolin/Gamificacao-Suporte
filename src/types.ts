@@ -50,8 +50,9 @@ export interface Resgate {
   premioName?: string; // Denormalized for display
 }
 
-export const ACTIVITY_TYPES = [
-  { label: 'Avaliação Positiva', value: 'Avaliação Positiva', credits: 1 },
-  { label: 'Pré-Retenção', value: 'Pré-Retenção', credits: 3 },
-  { label: 'Recebimento Inadimplência', value: 'Recebimento Inadimplência', credits: 4 },
-];
+export interface TipoAtividade {
+  id: string;
+  label: string;
+  value: string;
+  credits: number;
+}

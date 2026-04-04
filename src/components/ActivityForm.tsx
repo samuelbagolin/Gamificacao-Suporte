@@ -1,8 +1,8 @@
-import { useState } from 'react';
-import { collection, addDoc, Timestamp } from 'firebase/firestore';
+import { useState, useEffect } from 'react';
+import { collection, addDoc, Timestamp, onSnapshot } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { db, storage } from '../firebase';
-import { User, ACTIVITY_TYPES } from '../types';
+import { User, TipoAtividade } from '../types';
 import { Camera, Upload, Send, CheckCircle, AlertCircle, ExternalLink } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import React from 'react';
@@ -13,12 +13,24 @@ interface ActivityFormProps {
 }
 
 export default function ActivityForm({ userData, onComplete }: ActivityFormProps) {
-  const [tipoAtividade, setTipoAtividade] = useState(ACTIVITY_TYPES[0].value);
+  const [activityTypes, setActivityTypes] = useState<TipoAtividade[]>([]);
+  const [tipoAtividade, setTipoAtividade] = useState('');
   const [observacao, setObservacao] = useState('');
   const [pipedriveLink, setPipedriveLink] = useState('');
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    const unsub = onSnapshot(collection(db, 'tipos_atividades'), (snapshot) => {
+      const types = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as TipoAtividade));
+      setActivityTypes(types);
+      if (types.length > 0 && !tipoAtividade) {
+        setTipoAtividade(types[0].value);
+      }
+    });
+    return () => unsub();
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -28,13 +40,13 @@ export default function ActivityForm({ userData, onComplete }: ActivityFormProps
     setError('');
 
     try {
-      const selectedType = ACTIVITY_TYPES.find(t => t.value === tipoAtividade);
+      const selectedType = activityTypes.find(t => t.value === tipoAtividade);
       
       await addDoc(collection(db, 'atividades'), {
         user_id: userData.id,
         userName: userData.nome,
         tipo_atividade: tipoAtividade,
-        anexo_url: pipedriveLink, // Keeping the field name for compatibility or changing it if preferred
+        anexo_url: pipedriveLink,
         status: 'pendente',
         creditos: selectedType?.credits || 0,
         data: Timestamp.now(),
@@ -82,9 +94,9 @@ export default function ActivityForm({ userData, onComplete }: ActivityFormProps
         <div>
           <label className="block text-sm font-bold text-slate-700 dark:text-slate-300 mb-2">Tipo de Atividade</label>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            {ACTIVITY_TYPES.map((type) => (
+            {activityTypes.map((type) => (
               <button
-                key={type.value}
+                key={type.id}
                 type="button"
                 onClick={() => setTipoAtividade(type.value)}
                 className={`p-4 rounded-2xl border-2 transition-all text-left ${

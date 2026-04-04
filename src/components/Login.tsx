@@ -4,6 +4,7 @@ import { auth } from '../firebase';
 import { Trophy, Mail, Lock } from 'lucide-react';
 import { motion } from 'motion/react';
 import React from 'react';
+import { COMPANY_LOGO } from '../constants';
 
 export default function Login() {
   const [isLogin, setIsLogin] = useState(true);
@@ -38,8 +39,8 @@ export default function Login() {
         className="max-w-md w-full bg-white dark:bg-slate-900 rounded-3xl shadow-xl shadow-slate-200/50 dark:shadow-none p-8 border border-slate-100 dark:border-slate-800"
       >
         <div className="flex flex-col items-center mb-8">
-          <div className="bg-indigo-600 p-3 rounded-2xl shadow-lg shadow-indigo-200 mb-4">
-            <Trophy className="w-8 h-8 text-white" />
+          <div className="bg-blue-100 dark:bg-blue-900/30 p-4 rounded-3xl shadow-lg shadow-blue-100/50 dark:shadow-none mb-4">
+            <Trophy className="w-10 h-10 text-blue-600 dark:text-blue-400" />
           </div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Gamificação CS</h1>
           <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">Gestão de Performance e Recompensas</p>

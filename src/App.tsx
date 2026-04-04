@@ -22,6 +22,7 @@ import RewardsStore from './components/RewardsStore';
 import Leaderboard from './components/Leaderboard';
 import { LogOut, LayoutDashboard, PlusCircle, Trophy, ShoppingBag, ShieldCheck, Menu, X, Sun, Moon, Key } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { COMPANY_LOGO } from './constants';
 
 export default function App() {
   const [user, setUser] = useState<FirebaseUser | null>(null);
@@ -89,6 +90,21 @@ export default function App() {
                   await addDoc(prizesRef, p);
                 }
                 await setDoc(doc(db, 'metadata', 'prizes_seeded'), { seeded: true });
+              }
+
+              // Seed activity types
+              const activityTypesRef = collection(db, 'tipos_atividades');
+              const activityTypesSnap = await getDoc(doc(db, 'metadata', 'activity_types_seeded'));
+              if (!activityTypesSnap.exists()) {
+                const initialTypes = [
+                  { label: 'Avaliação Positiva', value: 'Avaliação Positiva', credits: 1 },
+                  { label: 'Pré-Retenção', value: 'Pré-Retenção', credits: 3 },
+                  { label: 'Recebimento Inadimplência', value: 'Recebimento Inadimplência', credits: 4 },
+                ];
+                for (const t of initialTypes) {
+                  await addDoc(activityTypesRef, t);
+                }
+                await setDoc(doc(db, 'metadata', 'activity_types_seeded'), { seeded: true });
               }
             }
             
@@ -166,8 +182,8 @@ export default function App() {
       {/* Mobile Header */}
       <div className="md:hidden bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 p-4 flex items-center justify-between sticky top-0 z-50">
         <div className="flex items-center gap-2">
-          <div className="bg-indigo-600 p-1.5 rounded-lg">
-            <Trophy className="w-5 h-5 text-white" />
+          <div className="bg-blue-100 dark:bg-blue-900/30 p-1.5 rounded-lg">
+            <Trophy className="w-5 h-5 text-blue-600 dark:text-blue-400" />
           </div>
           <span className="font-bold text-slate-800 dark:text-white tracking-tight">Gamificação CS</span>
         </div>
@@ -192,8 +208,8 @@ export default function App() {
           >
             <div className="p-6 hidden md:flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className="bg-indigo-600 p-2 rounded-xl shadow-lg shadow-indigo-200">
-                  <Trophy className="w-6 h-6 text-white" />
+                <div className="bg-blue-100 dark:bg-blue-900/30 p-2 rounded-xl shadow-lg shadow-blue-100/50 dark:shadow-none">
+                  <Trophy className="w-6 h-6 text-blue-600 dark:text-blue-400" />
                 </div>
                 <span className="font-bold text-xl text-slate-800 dark:text-white tracking-tight">Gamificação CS</span>
               </div>

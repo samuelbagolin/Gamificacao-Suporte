@@ -4,8 +4,8 @@ import { initializeApp, getApp, getApps } from 'firebase/app';
 import { getAuth, createUserWithEmailAndPassword, signOut as signOutAuth } from 'firebase/auth';
 import { db } from '../firebase';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { User, Atividade, Premio, Resgate, UserRole } from '../types';
-import { CheckCircle, XCircle, Users, Gift, Clock, ShieldCheck, Plus, Trash2, Edit2, ExternalLink, Award, Trophy } from 'lucide-react';
+import { User, Atividade, Premio, Resgate, UserRole, TipoAtividade } from '../types';
+import { CheckCircle, XCircle, Users, Gift, Clock, ShieldCheck, Plus, Trash2, Edit2, ExternalLink, Award, Trophy, ListChecks } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import React from 'react';
 
@@ -19,6 +19,7 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
   const [activities, setActivities] = useState<Atividade[]>([]);
   const [premios, setPremios] = useState<Premio[]>([]);
   const [resgates, setResgates] = useState<Resgate[]>([]);
+  const [activityTypes, setActivityTypes] = useState<TipoAtividade[]>([]);
   const [loading, setLoading] = useState(true);
 
   // New Prize Form
@@ -29,9 +30,14 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
   const [showUserForm, setShowUserForm] = useState(false);
   const [newUser, setNewUser] = useState({ nome: '', email: '', password: '', tipo: 'colaborador' as UserRole, equipe: '', setor: '', foto_url: '' });
 
+  // New Activity Type Form
+  const [showActivityTypeForm, setShowActivityTypeForm] = useState(false);
+  const [newActivityType, setNewActivityType] = useState({ label: '', credits: 0 });
+
   // Editing states
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [editingPrize, setEditingPrize] = useState<Premio | null>(null);
+  const [editingActivityType, setEditingActivityType] = useState<TipoAtividade | null>(null);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
 
@@ -54,12 +60,17 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
       setResgates(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Resgate)));
     });
 
+    const unsubActivityTypes = onSnapshot(collection(db, 'tipos_atividades'), (snapshot) => {
+      setActivityTypes(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as TipoAtividade)));
+    });
+
     setLoading(false);
     return () => {
       unsubUsers();
       unsubActivities();
       unsubPremios();
       unsubResgates();
+      unsubActivityTypes();
     };
   }, [userData]);
 
@@ -314,8 +325,45 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
     await updateDoc(doc(db, 'users', userId), { tipo: role });
   };
 
+  const handleAddActivityType = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await addDoc(collection(db, 'tipos_atividades'), {
+        label: newActivityType.label,
+        value: newActivityType.label,
+        credits: Number(newActivityType.credits)
+      });
+      setNewActivityType({ label: '', credits: 0 });
+      setShowActivityTypeForm(false);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleUpdateActivityType = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingActivityType) return;
+    try {
+      await updateDoc(doc(db, 'tipos_atividades', editingActivityType.id), {
+        label: editingActivityType.label,
+        value: editingActivityType.label,
+        credits: Number(editingActivityType.credits)
+      });
+      setEditingActivityType(null);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleDeleteActivityType = async (id: string) => {
+    if (confirm('Tem certeza que deseja excluir este tipo de atividade?')) {
+      await deleteDoc(doc(db, 'tipos_atividades', id));
+    }
+  };
+
   const tabs = [
-    { id: 'atividades', label: 'Atividades', icon: Clock, count: activities.length },
+    { id: 'atividades', label: 'Aprovações', icon: Clock, count: activities.length },
+    { id: 'tipos_atividades', label: 'Atividades', icon: ListChecks, count: activityTypes.length },
     { id: 'resgates', label: 'Resgates', icon: Gift, count: resgates.length },
     { id: 'usuarios', label: 'Usuários', icon: Users, count: users.length },
     { id: 'premios', label: 'Prêmios', icon: Award, count: premios.length },
@@ -469,6 +517,129 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
                 </div>
               ))
             )}
+          </div>
+        )}
+
+        {activeTab === 'tipos_atividades' && (
+          <div className="p-6 space-y-6">
+            <div className="flex justify-between items-center">
+              <h3 className="font-bold text-slate-900 dark:text-white">Gestão de Tipos de Atividades</h3>
+              <button
+                onClick={() => setShowActivityTypeForm(true)}
+                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-lg shadow-indigo-100 dark:shadow-none transition-all flex items-center gap-2 text-sm"
+              >
+                <Plus className="w-4 h-4" />
+                Novo Tipo de Atividade
+              </button>
+            </div>
+
+            {showActivityTypeForm && (
+              <motion.form
+                initial={{ opacity: 0, y: -10 }}
+                animate={{ opacity: 1, y: 0 }}
+                onSubmit={handleAddActivityType}
+                className="p-6 bg-slate-50 dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 grid grid-cols-1 md:grid-cols-2 gap-4"
+              >
+                <div>
+                  <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">Nome da Atividade</label>
+                  <input
+                    type="text"
+                    value={newActivityType.label}
+                    onChange={(e) => setNewActivityType({ ...newActivityType, label: e.target.value })}
+                    className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                    placeholder="Ex: Avaliação Positiva"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">Pontuação (Créditos)</label>
+                  <input
+                    type="number"
+                    value={newActivityType.credits}
+                    onChange={(e) => setNewActivityType({ ...newActivityType, credits: Number(e.target.value) })}
+                    className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                    required
+                  />
+                </div>
+                <div className="md:col-span-2 flex gap-2">
+                  <button
+                    type="submit"
+                    className="px-6 py-2 bg-indigo-600 text-white font-bold rounded-xl shadow-lg shadow-indigo-100 dark:shadow-none hover:bg-indigo-700 transition-all text-sm"
+                  >
+                    Salvar Atividade
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowActivityTypeForm(false)}
+                    className="px-6 py-2 bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold rounded-xl hover:bg-slate-300 transition-all text-sm"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </motion.form>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {activityTypes.map((type) => (
+                <div key={type.id} className="p-6 bg-slate-50 dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 flex flex-col justify-between">
+                  {editingActivityType?.id === type.id ? (
+                    <form onSubmit={handleUpdateActivityType} className="space-y-4">
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Nome</label>
+                        <input
+                          type="text"
+                          value={editingActivityType.label}
+                          onChange={(e) => setEditingActivityType({ ...editingActivityType, label: e.target.value })}
+                          className="w-full px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Pontos</label>
+                        <input
+                          type="number"
+                          value={editingActivityType.credits}
+                          onChange={(e) => setEditingActivityType({ ...editingActivityType, credits: Number(e.target.value) })}
+                          className="w-full px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                          required
+                        />
+                      </div>
+                      <div className="flex gap-2">
+                        <button type="submit" className="flex-1 py-1.5 bg-indigo-600 text-white text-xs font-bold rounded-lg">Salvar</button>
+                        <button type="button" onClick={() => setEditingActivityType(null)} className="flex-1 py-1.5 bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold rounded-lg">Sair</button>
+                      </div>
+                    </form>
+                  ) : (
+                    <>
+                      <div>
+                        <div className="flex justify-between items-start mb-2">
+                          <span className="px-2 py-1 bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold rounded-lg uppercase tracking-wider">
+                            {type.credits} Pontos
+                          </span>
+                          <div className="flex gap-1">
+                            <button
+                              onClick={() => setEditingActivityType(type)}
+                              className="p-1.5 text-slate-400 hover:text-indigo-600 transition-colors"
+                              title="Editar"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </button>
+                            <button
+                              onClick={() => handleDeleteActivityType(type.id)}
+                              className="p-1.5 text-slate-400 hover:text-red-600 transition-colors"
+                              title="Excluir"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                        <h4 className="font-bold text-slate-900 dark:text-white">{type.label}</h4>
+                      </div>
+                    </>
+                  )}
+                </div>
+              ))}
+            </div>
           </div>
         )}
 
