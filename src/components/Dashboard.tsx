@@ -16,6 +16,8 @@ export default function Dashboard({ userData }: DashboardProps) {
   const [resgates, setResgates] = useState<Resgate[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedActivity, setSelectedActivity] = useState<Atividade | null>(null);
+  const [showAllActivities, setShowAllActivities] = useState(false);
+  const [showAllResgates, setShowAllResgates] = useState(false);
 
   useEffect(() => {
     if (!userData) return;
@@ -28,7 +30,7 @@ export default function Dashboard({ userData }: DashboardProps) {
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const docs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Atividade));
       // Sort client-side to avoid composite index requirement
-      const sortedDocs = docs.sort((a, b) => b.data.toMillis() - a.data.toMillis()).slice(0, 5);
+      const sortedDocs = docs.sort((a, b) => b.data.toMillis() - a.data.toMillis());
       setActivities(sortedDocs);
       setLoading(false);
     }, (error) => {
@@ -50,7 +52,7 @@ export default function Dashboard({ userData }: DashboardProps) {
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const docs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Resgate));
       // Sort client-side to avoid composite index requirement
-      const sortedDocs = docs.sort((a, b) => b.data.toMillis() - a.data.toMillis()).slice(0, 5);
+      const sortedDocs = docs.sort((a, b) => b.data.toMillis() - a.data.toMillis());
       setResgates(sortedDocs);
     }, (error) => {
       console.error("Erro ao carregar resgates:", error);
@@ -107,13 +109,18 @@ export default function Dashboard({ userData }: DashboardProps) {
         <section className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-sm shadow-slate-200/50 dark:shadow-none overflow-hidden">
           <div className="p-6 border-b border-slate-50 dark:border-slate-800 flex items-center justify-between">
             <h2 className="text-lg font-bold text-slate-900 dark:text-white">Atividades Recentes</h2>
-            <button className="text-sm font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300">Ver tudo</button>
+            <button 
+              onClick={() => setShowAllActivities(true)}
+              className="text-sm font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300"
+            >
+              Ver tudo
+            </button>
           </div>
           <div className="divide-y divide-slate-50 dark:divide-slate-800">
             {activities.length === 0 ? (
               <div className="p-12 text-center text-slate-400 dark:text-slate-500">Nenhuma atividade registrada.</div>
             ) : (
-              activities.map((activity) => (
+              activities.slice(0, 5).map((activity) => (
                 <div 
                   key={activity.id} 
                   onClick={() => setSelectedActivity(activity)}
@@ -143,7 +150,9 @@ export default function Dashboard({ userData }: DashboardProps) {
                   </div>
                   <div className="text-right flex items-center gap-4">
                     <div>
-                      <p className="text-sm font-bold text-slate-900 dark:text-white">+{formatPoints(activity.creditos)} pts</p>
+                      {activity.status !== 'recusado' && (
+                        <p className="text-sm font-bold text-slate-900 dark:text-white">+{formatPoints(activity.creditos)} pts</p>
+                      )}
                       <p className={`text-[10px] font-bold uppercase tracking-wider ${
                         activity.status === 'aprovado' ? 'text-emerald-600 dark:text-emerald-400' :
                         activity.status === 'recusado' ? 'text-red-600 dark:text-red-400' :
@@ -164,13 +173,18 @@ export default function Dashboard({ userData }: DashboardProps) {
         <section className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-sm shadow-slate-200/50 dark:shadow-none overflow-hidden">
           <div className="p-6 border-b border-slate-50 dark:border-slate-800 flex items-center justify-between">
             <h2 className="text-lg font-bold text-slate-900 dark:text-white">Resgates de Prêmios</h2>
-            <button className="text-sm font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300">Ver tudo</button>
+            <button 
+              onClick={() => setShowAllResgates(true)}
+              className="text-sm font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300"
+            >
+              Ver tudo
+            </button>
           </div>
           <div className="divide-y divide-slate-50 dark:divide-slate-800">
             {resgates.length === 0 ? (
               <div className="p-12 text-center text-slate-400 dark:text-slate-500">Nenhum resgate solicitado.</div>
             ) : (
-              resgates.map((resgate) => (
+              resgates.slice(0, 5).map((resgate) => (
                 <div key={resgate.id} className="p-4 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">
                   <div className="flex items-center gap-4">
                     <div className="p-2 bg-indigo-50 dark:bg-indigo-900/20 text-indigo-600 dark:text-indigo-400 rounded-xl">
@@ -251,7 +265,9 @@ export default function Dashboard({ userData }: DashboardProps) {
                   </div>
                   <div className="p-4 bg-slate-50 dark:bg-slate-800/50 rounded-2xl">
                     <p className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1">Pontuação</p>
-                    <p className="text-sm font-bold text-slate-900 dark:text-white">+{formatPoints(selectedActivity.creditos)} pts</p>
+                    <p className="text-sm font-bold text-slate-900 dark:text-white">
+                      {selectedActivity.status === 'recusado' ? '0 pts' : `+${formatPoints(selectedActivity.creditos)} pts`}
+                    </p>
                   </div>
                 </div>
 
@@ -289,6 +305,128 @@ export default function Dashboard({ userData }: DashboardProps) {
                 >
                   Fechar
                 </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* All Activities Modal */}
+      <AnimatePresence>
+        {showAllActivities && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 20 }}
+              className="bg-white dark:bg-slate-900 w-full max-w-2xl rounded-3xl shadow-2xl overflow-hidden border border-slate-100 dark:border-slate-800 flex flex-col max-h-[90vh]"
+            >
+              <div className="p-6 border-b border-slate-50 dark:border-slate-800 flex items-center justify-between">
+                <h3 className="text-xl font-bold text-slate-900 dark:text-white">Todas as Atividades</h3>
+                <button 
+                  onClick={() => setShowAllActivities(false)}
+                  className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
+                >
+                  <X className="w-6 h-6 text-slate-400" />
+                </button>
+              </div>
+              
+              <div className="flex-1 overflow-y-auto p-2">
+                <div className="divide-y divide-slate-50 dark:divide-slate-800">
+                  {activities.map((activity) => (
+                    <div 
+                      key={activity.id} 
+                      onClick={() => {
+                        setSelectedActivity(activity);
+                        setShowAllActivities(false);
+                      }}
+                      className="p-4 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer group"
+                    >
+                      <div className="flex items-center gap-4">
+                        <div className={`p-2 rounded-xl ${
+                          activity.status === 'aprovado' ? 'bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600 dark:text-emerald-400' :
+                          activity.status === 'recusado' ? 'bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400' :
+                          'bg-amber-50 dark:bg-amber-900/20 text-amber-600 dark:text-amber-400'
+                        }`}>
+                          {activity.status === 'aprovado' ? <CheckCircle className="w-5 h-5" /> :
+                           activity.status === 'recusado' ? <XCircle className="w-5 h-5" /> :
+                           <Clock className="w-5 h-5" />}
+                        </div>
+                        <div>
+                          <p className="text-sm font-semibold text-slate-900 dark:text-white">{activity.tipo_atividade}</p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                            {format(activity.data.toDate(), "d 'de' MMMM", { locale: ptBR })}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        {activity.status !== 'recusado' && (
+                          <p className="text-sm font-bold text-slate-900 dark:text-white">+{formatPoints(activity.creditos)} pts</p>
+                        )}
+                        <p className={`text-[10px] font-bold uppercase tracking-wider ${
+                          activity.status === 'aprovado' ? 'text-emerald-600 dark:text-emerald-400' :
+                          activity.status === 'recusado' ? 'text-red-600 dark:text-red-400' :
+                          'text-amber-600 dark:text-amber-400'
+                        }`}>
+                          {activity.status}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* All Resgates Modal */}
+      <AnimatePresence>
+        {showAllResgates && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 20 }}
+              className="bg-white dark:bg-slate-900 w-full max-w-2xl rounded-3xl shadow-2xl overflow-hidden border border-slate-100 dark:border-slate-800 flex flex-col max-h-[90vh]"
+            >
+              <div className="p-6 border-b border-slate-50 dark:border-slate-800 flex items-center justify-between">
+                <h3 className="text-xl font-bold text-slate-900 dark:text-white">Todos os Resgates</h3>
+                <button 
+                  onClick={() => setShowAllResgates(false)}
+                  className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
+                >
+                  <X className="w-6 h-6 text-slate-400" />
+                </button>
+              </div>
+              
+              <div className="flex-1 overflow-y-auto p-2">
+                <div className="divide-y divide-slate-50 dark:divide-slate-800">
+                  {resgates.map((resgate) => (
+                    <div key={resgate.id} className="p-4 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">
+                      <div className="flex items-center gap-4">
+                        <div className="p-2 bg-indigo-50 dark:bg-indigo-900/20 text-indigo-600 dark:text-indigo-400 rounded-xl">
+                          <Gift className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <p className="text-sm font-semibold text-slate-900 dark:text-white">Prêmio #{resgate.premio_id.slice(0, 4)}</p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                            {format(resgate.data.toDate(), "d 'de' MMMM", { locale: ptBR })}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <span className={`px-2 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                          resgate.status === 'entregue' ? 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300' :
+                          resgate.status === 'aprovado' ? 'bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300' :
+                          'bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300'
+                        }`}>
+                          {resgate.status}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             </motion.div>
           </div>
