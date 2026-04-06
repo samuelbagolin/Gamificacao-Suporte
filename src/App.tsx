@@ -11,7 +11,7 @@
 import { useState, useEffect } from 'react';
 import React from 'react';
 import { onAuthStateChanged, User as FirebaseUser, signOut, updatePassword } from 'firebase/auth';
-import { doc, getDoc, setDoc, onSnapshot, collection, addDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc, onSnapshot, collection, addDoc, updateDoc } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { User, UserRole } from './types';
 import Login from './components/Login';
@@ -30,6 +30,15 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [currentTab, setCurrentTab] = useState('dashboard');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
+
+  useEffect(() => {
+    const handleResize = () => {
+      setIsMobile(window.innerWidth < 768);
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [newPassword, setNewPassword] = useState('');
   const [isDarkMode, setIsDarkMode] = useState(() => {
@@ -75,6 +84,12 @@ export default function App() {
             setUserData(newUser);
           } else {
             const data = userDoc.data() as User;
+            // Ensure email in Firestore matches Auth email
+            if (firebaseUser.email && data.email !== firebaseUser.email) {
+              await updateDoc(userDocRef, { email: firebaseUser.email });
+              data.email = firebaseUser.email;
+            }
+            
             // Seed prizes if admin
             if (data.tipo === 'admin') {
               const prizesRef = collection(db, 'premios');
@@ -164,7 +179,8 @@ export default function App() {
     { id: 'admin', label: 'Administração', icon: ShieldCheck, roles: ['admin', 'líder'] },
   ];
 
-  const filteredTabs = tabs.filter(tab => tab.roles.includes(userData?.tipo || 'colaborador'));
+  const userRole = (userData?.tipo || 'colaborador').toLowerCase() as UserRole;
+  const filteredTabs = tabs.filter(tab => tab.roles.includes(userRole));
 
   const renderContent = () => {
     switch (currentTab) {
@@ -199,12 +215,12 @@ export default function App() {
 
       {/* Sidebar */}
       <AnimatePresence>
-        {(isSidebarOpen || window.innerWidth >= 768) && (
+        {(isSidebarOpen || !isMobile) && (
           <motion.aside
-            initial={{ x: -300 }}
+            initial={isMobile ? { x: -300 } : false}
             animate={{ x: 0 }}
-            exit={{ x: -300 }}
-            className={`fixed md:sticky top-0 left-0 h-screen w-64 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 z-40 flex flex-col transition-all duration-300 ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}`}
+            exit={isMobile ? { x: -300 } : false}
+            className={`fixed md:sticky top-0 left-0 h-screen w-64 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 z-40 flex flex-col transition-all duration-300 ${isMobile && !isSidebarOpen ? '-translate-x-full' : 'translate-x-0'}`}
           >
             <div className="p-6 hidden md:flex items-center justify-between">
               <div className="flex items-center gap-3">
@@ -250,12 +266,13 @@ export default function App() {
                     <img src={userData.foto_url} alt={userData.nome} className="w-10 h-10 rounded-full object-cover border-2 border-indigo-500" referrerPolicy="no-referrer" />
                   ) : (
                     <div className="w-10 h-10 rounded-full bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center text-indigo-700 dark:text-indigo-400 font-bold">
-                      {userData?.nome.charAt(0).toUpperCase()}
+                      {userData?.nome?.charAt(0).toUpperCase() || '?'}
                     </div>
                   )}
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">{userData?.nome}</p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 capitalize">{userData?.tipo} • {userData?.setor}</p>
+                    <p className="text-[10px] text-slate-400 dark:text-slate-500 truncate mb-1">{userData?.email}</p>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400 capitalize font-medium">{userData?.tipo} • {userData?.setor}</p>
                   </div>
                 </div>
                 <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-700 mb-2">
