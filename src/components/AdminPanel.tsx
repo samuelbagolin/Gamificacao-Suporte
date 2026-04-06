@@ -5,7 +5,7 @@ import { getAuth, createUserWithEmailAndPassword, signOut as signOutAuth } from 
 import { db } from '../firebase';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { User, Atividade, Premio, Resgate, UserRole, TipoAtividade } from '../types';
-import { CheckCircle, XCircle, Users, Gift, Clock, ShieldCheck, Plus, Trash2, Edit2, ExternalLink, Award, Trophy, ListChecks } from 'lucide-react';
+import { CheckCircle, XCircle, Users, Gift, Clock, ShieldCheck, Plus, Trash2, Edit2, ExternalLink, Award, Trophy, ListChecks, X, RefreshCw } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import React from 'react';
 
@@ -41,6 +41,13 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
 
+  const [isRejecting, setIsRejecting] = useState<string | null>(null);
+  const [motivoRecusa, setMotivoRecusa] = useState('');
+
+  const formatPoints = (value: number) => {
+    return Number.isInteger(value) ? value.toString() : value.toFixed(1).replace('.', ',');
+  };
+
   useEffect(() => {
     if (!userData || (userData.tipo !== 'admin' && userData.tipo !== 'líder')) return;
 
@@ -74,16 +81,146 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
     };
   }, [userData]);
 
-  const handleApproveActivity = async (activity: Atividade) => {
+  const handleRecalculateUserScore = async (userId: string, isRecursive = false) => {
+    if (!userData) return;
+    
+    try {
+      console.log(`[Recalculate] Starting for user: ${userId} (Recursive: ${isRecursive})`);
+      
+      // 1. Get the user document to know their role and leader
+      const userSnap = await getDoc(doc(db, 'users', userId));
+      if (!userSnap.exists()) {
+        console.error(`[Recalculate] User ${userId} not found`);
+        return;
+      }
+      const user = userSnap.data() as User;
+
+      // Security check: Only admin can recalculate anyone, leaders can recalculate their team
+      const isAdmin = userData.tipo === 'admin';
+      const isTheirLeader = userData.id === user.lider_id;
+      
+      if (!isAdmin && !isTheirLeader && userData.id !== userId) {
+        console.warn(`[Recalculate] Permission denied for ${userData.id} to recalculate ${userId}`);
+        return;
+      }
+
+      // 2. Calculate points from their OWN approved activities
+      const activitiesSnap = await getDocs(query(
+        collection(db, 'atividades'),
+        where('user_id', '==', userId),
+        where('status', '==', 'aprovado')
+      ));
+      const ownTotalPoints = activitiesSnap.docs.reduce((sum, doc) => {
+        const val = Number(doc.data().creditos);
+        return sum + (isNaN(val) ? 0 : val);
+      }, 0);
+
+      console.log(`[Recalculate] Own points for ${userId}: ${ownTotalPoints}`);
+
+      // 3. Calculate spent points from redemptions
+      const redemptionsSnap = await getDocs(query(
+        collection(db, 'resgates'),
+        where('user_id', '==', userId),
+        where('status', 'in', ['aprovado', 'entregue', 'pendente'])
+      ));
+      
+      const premiosSnap = await getDocs(collection(db, 'premios'));
+      const premiosMap = premiosSnap.docs.reduce((acc, doc) => {
+        acc[doc.id] = Number(doc.data().creditos_necessarios) || 0;
+        return acc;
+      }, {} as Record<string, number>);
+
+      const spentPoints = redemptionsSnap.docs.reduce((sum, doc) => {
+        const data = doc.data();
+        let cost = 0;
+        if (data.creditos_gastos !== undefined && data.creditos_gastos !== null) {
+          cost = Number(data.creditos_gastos);
+        } else {
+          cost = Number(premiosMap[data.premio_id]) || 0;
+        }
+        return sum + (isNaN(cost) ? 0 : cost);
+      }, 0);
+
+      console.log(`[Recalculate] Spent points for ${userId}: ${spentPoints}`);
+
+      // 4. If the user is a leader, calculate bonus from their team
+      let teamBonus = 0;
+      if (user.tipo === 'líder' || user.tipo === 'admin') {
+        const teamMembersSnap = await getDocs(query(
+          collection(db, 'users'),
+          where('lider_id', '==', userId)
+        ));
+        const teamMemberIds = teamMembersSnap.docs.map(doc => doc.id);
+        
+        if (teamMemberIds.length > 0) {
+          let totalTeamPoints = 0;
+          for (let i = 0; i < teamMemberIds.length; i += 30) {
+            const chunk = teamMemberIds.slice(i, i + 30);
+            const teamActivitiesSnap = await getDocs(query(
+              collection(db, 'atividades'),
+              where('user_id', 'in', chunk),
+              where('status', '==', 'aprovado')
+            ));
+            totalTeamPoints += teamActivitiesSnap.docs.reduce((sum, doc) => {
+              const val = Number(doc.data().creditos);
+              return sum + (isNaN(val) ? 0 : val);
+            }, 0);
+          }
+          teamBonus = Math.round(totalTeamPoints * 0.1 * 10) / 10;
+        }
+      }
+
+      console.log(`[Recalculate] Team bonus for ${userId}: ${teamBonus}`);
+
+      const finalTotalPoints = ownTotalPoints + teamBonus;
+      const finalBalance = Math.max(0, finalTotalPoints - spentPoints);
+
+      const roundedTotal = Math.round(finalTotalPoints * 10) / 10;
+      const roundedBalance = Math.round(finalBalance * 10) / 10;
+
+      console.log(`[Recalculate] Final for ${userId} - Total: ${roundedTotal}, Balance: ${roundedBalance}`);
+
+      // 5. Update the user document
+      await updateDoc(doc(db, 'users', userId), {
+        saldo_creditos: roundedBalance,
+        pontos_totais: roundedTotal
+      });
+
+      // 6. If this user has a leader, recalculate the leader's score too
+      if (user.lider_id && !isRecursive) {
+        console.log(`[Recalculate] Triggering recursive update for leader: ${user.lider_id}`);
+        await handleRecalculateUserScore(user.lider_id, true);
+      }
+      
+      if (!isRecursive) {
+        console.log(`[Recalculate] Finished for ${userId}`);
+      }
+    } catch (error: any) {
+      console.error(`[Recalculate] Error for user ${userId}:`, error);
+      if (!isRecursive) {
+        alert("Erro ao recalcular pontuação: " + error.message);
+      }
+    }
+  };
+
+  const handleApproveActivity = async (activity: Atividade, reason?: string) => {
     if (userData?.tipo !== 'admin' && userData?.tipo !== 'líder') return;
     try {
       const activityRef = doc(db, 'atividades', activity.id);
+      
+      // Check if already processed to avoid double points
+      const activitySnap = await getDoc(activityRef);
+      if (activitySnap.exists() && activitySnap.data().status !== 'pendente') {
+        console.log("Atividade já processada.");
+        return;
+      }
+
       await updateDoc(activityRef, { status: 'aprovado' });
 
       const userRef = doc(db, 'users', activity.user_id);
       await updateDoc(userRef, { 
-        saldo_creditos: increment(activity.creditos),
-        pontos_totais: increment(activity.creditos)
+        saldo_creditos: increment(Number(activity.creditos)),
+        pontos_totais: increment(Number(activity.creditos))
       });
 
       // Leader Bonus Logic (10% to specific leader)
@@ -92,7 +229,7 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
       
       if (user.lider_id) {
         const leaderRef = doc(db, 'users', user.lider_id);
-        const bonus = Number(activity.creditos) * 0.1;
+        const bonus = Math.round(Number(activity.creditos) * 0.1 * 10) / 10;
         await updateDoc(leaderRef, { 
           saldo_creditos: increment(bonus),
           pontos_totais: increment(bonus)
@@ -103,8 +240,33 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
     }
   };
 
-  const handleRejectActivity = async (activityId: string) => {
-    await updateDoc(doc(db, 'atividades', activityId), { status: 'recusado' });
+  const handleRejectActivity = async (id: string) => {
+    if (!motivoRecusa.trim()) {
+      alert('Por favor, informe o motivo da recusa.');
+      return;
+    }
+
+    try {
+      const activityRef = doc(db, 'atividades', id);
+      
+      // Check if already processed
+      const activitySnap = await getDoc(activityRef);
+      if (activitySnap.exists() && activitySnap.data().status !== 'pendente') {
+        console.log("Atividade já processada.");
+        setIsRejecting(null);
+        setMotivoRecusa('');
+        return;
+      }
+
+      await updateDoc(activityRef, { 
+        status: 'recusado',
+        motivo_recusa: motivoRecusa.trim()
+      });
+      setIsRejecting(null);
+      setMotivoRecusa('');
+    } catch (error) {
+      console.error("Erro ao recusar atividade:", error);
+    }
   };
 
   const handleApproveResgate = async (resgateId: string) => {
@@ -284,9 +446,11 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
       // If points changed and there's a leader, update the leader automatically (10% of the diff)
       if (editingUser.lider_id && (diffTotal !== 0 || diffSaldo !== 0)) {
         const leaderRef = doc(db, 'users', editingUser.lider_id);
+        const bonusSaldo = Math.round(diffSaldo * 0.1 * 10) / 10;
+        const bonusTotal = Math.round(diffTotal * 0.1 * 10) / 10;
         await updateDoc(leaderRef, {
-          saldo_creditos: increment(diffSaldo * 0.1),
-          pontos_totais: increment(diffTotal * 0.1)
+          saldo_creditos: increment(bonusSaldo),
+          pontos_totais: increment(bonusTotal)
         });
       }
 
@@ -358,6 +522,7 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
             <p className="text-xs text-indigo-700 dark:text-indigo-300 font-medium flex items-center gap-2">
               <Trophy className="w-3 h-3" />
               <b>Cálculo de Líderes:</b> Os líderes recebem automaticamente um bônus de 10% sobre o valor de cada atividade aprovada de seus colaboradores vinculados.
+              Exemplo: Se um colaborador ganha 10 pontos, seu líder recebe {formatPoints(1)} ponto extra.
             </p>
           </div>
         </div>
@@ -464,7 +629,7 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
                     )}
                     <div>
                       <p className="text-sm font-bold text-slate-900 dark:text-white">{activity.userName}</p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">{activity.tipo_atividade} • {activity.creditos} pts</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">{activity.tipo_atividade} • {formatPoints(activity.creditos)} pts</p>
                       {activity.observacao && <p className="text-xs text-slate-400 dark:text-slate-500 mt-1 italic">"{activity.observacao}"</p>}
                     </div>
                   </div>
@@ -476,7 +641,7 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
                       </a>
                     )}
                     <button
-                      onClick={() => handleRejectActivity(activity.id)}
+                      onClick={() => setIsRejecting(activity.id)}
                       className="p-2 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/10 rounded-xl transition-colors"
                       title="Recusar"
                     >
@@ -531,6 +696,7 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
                   <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">Pontuação (Créditos)</label>
                   <input
                     type="number"
+                    step="0.1"
                     value={newActivityType.credits}
                     onChange={(e) => setNewActivityType({ ...newActivityType, credits: Number(e.target.value) })}
                     className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
@@ -574,6 +740,7 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
                         <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Pontos</label>
                         <input
                           type="number"
+                          step="0.1"
                           value={editingActivityType.credits}
                           onChange={(e) => setEditingActivityType({ ...editingActivityType, credits: Number(e.target.value) })}
                           className="w-full px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
@@ -590,7 +757,7 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
                       <div>
                         <div className="flex justify-between items-start mb-2">
                           <span className="px-2 py-1 bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold rounded-lg uppercase tracking-wider">
-                            {type.credits} Pontos
+                            {formatPoints(type.credits)} Pontos
                           </span>
                           <div className="flex gap-1">
                             <button
@@ -663,13 +830,39 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
           <div className="p-6 space-y-6">
             <div className="flex justify-between items-center">
               <h3 className="font-bold text-slate-900 dark:text-white">Gestão de Usuários</h3>
-              <button
-                onClick={() => setShowUserForm(true)}
-                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-lg shadow-indigo-100 dark:shadow-none transition-all flex items-center gap-2 text-sm"
-              >
-                <Plus className="w-4 h-4" />
-                Criar Usuário
-              </button>
+              <div className="flex gap-2">
+                <button
+                  onClick={async () => {
+                    if (!confirm("Isso irá recalcular o saldo de TODOS os usuários com base nas atividades aprovadas. Continuar?")) return;
+                    setIsResetting(true);
+                    try {
+                      let count = 0;
+                      for (const user of users) {
+                        await handleRecalculateUserScore(user.id, true);
+                        count++;
+                      }
+                      alert(`${count} usuários recalculados com sucesso!`);
+                    } catch (error: any) {
+                      console.error("Erro ao recalcular tudo:", error);
+                      alert("Erro ao recalcular tudo: " + error.message);
+                    } finally {
+                      setIsResetting(false);
+                    }
+                  }}
+                  disabled={isResetting}
+                  className="px-4 py-2 bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600 dark:text-emerald-400 font-bold rounded-xl border border-emerald-100 dark:border-emerald-800 hover:bg-emerald-100 transition-all flex items-center gap-2 text-sm disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-4 h-4 ${isResetting ? 'animate-spin' : ''}`} />
+                  Recalcular Tudo
+                </button>
+                <button
+                  onClick={() => setShowUserForm(true)}
+                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-lg shadow-indigo-100 dark:shadow-none transition-all flex items-center gap-2 text-sm"
+                >
+                  <Plus className="w-4 h-4" />
+                  Criar Usuário
+                </button>
+              </div>
             </div>
 
             {showUserForm && (
@@ -909,7 +1102,7 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
                       <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">
                         {user.setor || 'N/A'} / {user.equipe || 'N/A'}
                       </td>
-                      <td className="px-6 py-4 text-sm font-bold text-indigo-600 dark:text-indigo-400">{user.saldo_creditos} pts</td>
+                      <td className="px-6 py-4 text-sm font-bold text-indigo-600 dark:text-indigo-400">{formatPoints(user.saldo_creditos)} pts</td>
                       <td className="px-6 py-4">
                         <select
                           value={user.tipo}
@@ -931,6 +1124,15 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
                           >
                             <Edit2 className="w-4 h-4" />
                           </button>
+                          {(userData?.tipo === 'admin' || (userData?.tipo === 'líder' && user.lider_id === userData.id)) && (
+                            <button 
+                              onClick={() => handleRecalculateUserScore(user.id)}
+                              className="p-2 text-slate-400 hover:text-emerald-600 transition-colors"
+                              title="Recalcular Pontuação (Sincronizar com Atividades)"
+                            >
+                              <RefreshCw className="w-4 h-4" />
+                            </button>
+                          )}
                           {(userData?.tipo === 'admin' || userData?.tipo === 'líder') && (
                             <button 
                               onClick={() => handleDeleteUser(user.id)}
@@ -984,8 +1186,9 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
                   <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">Créditos Necessários</label>
                   <input
                     type="number"
+                    step="0.1"
                     value={newPrize.creditos_necessarios}
-                    onChange={(e) => setNewPrize({ ...newPrize, creditos_necessarios: parseInt(e.target.value) })}
+                    onChange={(e) => setNewPrize({ ...newPrize, creditos_necessarios: parseFloat(e.target.value) })}
                     className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
                     required
                   />
@@ -1038,8 +1241,9 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
                   <label className="block text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase mb-1">Créditos Necessários</label>
                   <input
                     type="number"
+                    step="0.1"
                     value={editingPrize.creditos_necessarios || 0}
-                    onChange={(e) => setEditingPrize({ ...editingPrize, creditos_necessarios: parseInt(e.target.value) })}
+                    onChange={(e) => setEditingPrize({ ...editingPrize, creditos_necessarios: parseFloat(e.target.value) })}
                     className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
                     required
                   />
@@ -1084,7 +1288,7 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
                     <div>
                       <p className="text-sm font-bold text-slate-900 dark:text-white">{premio.nome}</p>
                       <div className="flex items-center gap-2">
-                        <p className="text-xs font-black text-indigo-600 dark:text-indigo-400">{premio.creditos_necessarios} pts</p>
+                        <p className="text-xs font-black text-indigo-600 dark:text-indigo-400">{formatPoints(premio.creditos_necessarios)} pts</p>
                         <span className="text-[10px] text-slate-400 dark:text-slate-500">•</span>
                         <p className={`text-[10px] font-bold ${premio.quantidade > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
                           {premio.quantidade} em estoque
@@ -1115,6 +1319,52 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
             </div>
           </div>
         )}
+        {/* Rejection Modal */}
+        <AnimatePresence>
+          {isRejecting && (
+            <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-sm">
+              <motion.div
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.95 }}
+                className="bg-white dark:bg-slate-900 rounded-3xl p-8 w-full max-w-md shadow-2xl border border-slate-200 dark:border-slate-800"
+              >
+                <div className="flex items-center justify-between mb-6">
+                  <h2 className="text-2xl font-bold text-slate-900 dark:text-white">Recusar Atividade</h2>
+                  <button onClick={() => setIsRejecting(null)} className="p-2 text-slate-400 hover:text-slate-600">
+                    <X />
+                  </button>
+                </div>
+                <div className="space-y-4">
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Motivo da Recusa</label>
+                    <textarea
+                      required
+                      value={motivoRecusa}
+                      onChange={(e) => setMotivoRecusa(e.target.value)}
+                      className="w-full px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500 outline-none min-h-[120px]"
+                      placeholder="Explique por que a atividade foi recusada..."
+                    />
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => setIsRejecting(null)}
+                      className="flex-1 py-3 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-bold rounded-xl hover:bg-slate-200 transition-all"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      onClick={() => handleRejectActivity(isRejecting)}
+                      className="flex-1 py-3 bg-red-600 text-white font-bold rounded-xl shadow-lg shadow-red-100 dark:shadow-none hover:bg-red-700 transition-all"
+                    >
+                      Confirmar Recusa
+                    </button>
+                  </div>
+                </div>
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );

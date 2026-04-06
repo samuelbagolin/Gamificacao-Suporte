@@ -277,7 +277,12 @@ export default function App() {
                 </div>
                 <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-700 mb-2">
                   <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Saldo</span>
-                  <span className="text-sm font-bold text-indigo-600 dark:text-indigo-400">{userData?.saldo_creditos} pts</span>
+                  <span className="text-sm font-bold text-indigo-600 dark:text-indigo-400">
+                    {Number.isInteger(userData?.saldo_creditos || 0) 
+                      ? (userData?.saldo_creditos || 0).toString() 
+                      : (userData?.saldo_creditos || 0).toFixed(1).replace('.', ',')
+                    } pts
+                  </span>
                 </div>
                 <button
                   onClick={() => setShowPasswordModal(true)}

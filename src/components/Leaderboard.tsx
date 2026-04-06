@@ -24,6 +24,10 @@ export default function Leaderboard({ userData }: LeaderboardProps) {
     return () => unsubscribe();
   }, []);
 
+  const formatPoints = (value: number) => {
+    return Number.isInteger(value) ? value.toString() : value.toFixed(1).replace('.', ',');
+  };
+
   const getRankIcon = (index: number) => {
     switch (index) {
       case 0: return <Trophy className="w-6 h-6 text-yellow-500" />;
@@ -62,7 +66,7 @@ export default function Leaderboard({ userData }: LeaderboardProps) {
             <h2 className="text-xl font-bold text-slate-900 dark:text-white">{users[0]?.nome}</h2>
             <p className="text-sm font-medium text-slate-500 dark:text-slate-400 mb-4">{users[0]?.setor}</p>
             <div className="bg-indigo-50 dark:bg-indigo-900/20 px-6 py-2 rounded-2xl">
-              <span className="text-2xl font-black text-indigo-700 dark:text-indigo-400">{users[0]?.pontos_totais || 0} pts</span>
+              <span className="text-2xl font-black text-indigo-700 dark:text-indigo-400">{formatPoints(users[0]?.pontos_totais || 0)} pts</span>
             </div>
           </div>
 
@@ -78,7 +82,7 @@ export default function Leaderboard({ userData }: LeaderboardProps) {
                 </div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate w-full">{user.nome}</h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 truncate w-full">{user.setor}</p>
-                <p className="text-xs font-black text-indigo-600 dark:text-indigo-400 mt-2">{user.pontos_totais} pts</p>
+                <p className="text-xs font-black text-indigo-600 dark:text-indigo-400 mt-2">{formatPoints(user.pontos_totais)} pts</p>
               </div>
             ))}
           </div>
@@ -118,7 +122,7 @@ export default function Leaderboard({ userData }: LeaderboardProps) {
                   </div>
                 </div>
                 <div className="text-right">
-                  <p className="text-sm font-black text-slate-900 dark:text-white">{user.pontos_totais} pts</p>
+                  <p className="text-sm font-black text-slate-900 dark:text-white">{formatPoints(user.pontos_totais)} pts</p>
                   <div className="flex items-center gap-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">
                     <TrendingUp className="w-3 h-3" />
                     Ativo

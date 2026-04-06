@@ -26,6 +26,7 @@ export interface Atividade {
   creditos: number;
   data: Timestamp;
   observacao?: string;
+  motivo_recusa?: string;
   userName?: string;
   userPhoto?: string;
 }

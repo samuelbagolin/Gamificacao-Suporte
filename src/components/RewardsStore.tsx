@@ -27,6 +27,10 @@ export default function RewardsStore({ userData }: RewardsStoreProps) {
     return () => unsubscribe();
   }, []);
 
+  const formatPoints = (value: number) => {
+    return Number.isInteger(value) ? value.toString() : value.toFixed(1).replace('.', ',');
+  };
+
   const handleRedeem = async (premio: Premio) => {
     if (!userData) return;
     if (premio.quantidade <= 0) {
@@ -50,6 +54,7 @@ export default function RewardsStore({ userData }: RewardsStoreProps) {
         userName: userData.nome,
         premio_id: premio.id,
         premioName: premio.nome,
+        creditos_gastos: premio.creditos_necessarios,
         status: 'pendente',
         data: Timestamp.now(),
       });
@@ -86,7 +91,7 @@ export default function RewardsStore({ userData }: RewardsStoreProps) {
           <Award className="w-6 h-6 text-white" />
           <div className="text-white">
             <p className="text-[10px] font-bold uppercase tracking-wider opacity-80 leading-none">Seu Saldo</p>
-            <p className="text-xl font-black leading-none mt-1">{userData?.saldo_creditos} pts</p>
+            <p className="text-xl font-black leading-none mt-1">{formatPoints(userData?.saldo_creditos || 0)} pts</p>
           </div>
         </div>
       </header>
@@ -143,7 +148,7 @@ export default function RewardsStore({ userData }: RewardsStoreProps) {
                     </div>
                   )}
                   <div className="absolute top-4 right-4 bg-indigo-600 text-white text-xs font-bold px-2 py-1 rounded-lg">
-                    {premio.creditos_necessarios} pts
+                    {formatPoints(premio.creditos_necessarios)} pts
                   </div>
                   {!inStock && (
                     <div className="absolute inset-0 bg-slate-900/60 flex items-center justify-center">

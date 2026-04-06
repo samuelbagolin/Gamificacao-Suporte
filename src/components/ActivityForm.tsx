@@ -32,6 +32,10 @@ export default function ActivityForm({ userData, onComplete }: ActivityFormProps
     return () => unsub();
   }, []);
 
+  const formatPoints = (value: number) => {
+    return Number.isInteger(value) ? value.toString() : value.toFixed(1).replace('.', ',');
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!userData) return;
@@ -105,7 +109,7 @@ export default function ActivityForm({ userData, onComplete }: ActivityFormProps
                     : 'border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 text-slate-600 dark:text-slate-400 hover:border-slate-200 dark:hover:border-slate-700'
                 }`}
               >
-                <p className="text-xs font-bold uppercase tracking-wider mb-1 opacity-70">{type.credits} pts</p>
+                <p className="text-xs font-bold uppercase tracking-wider mb-1 opacity-70">{formatPoints(type.credits)} pts</p>
                 <p className="text-sm font-bold leading-tight">{type.label}</p>
               </button>
             ))}

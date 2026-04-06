@@ -4,8 +4,8 @@ import { db } from '../firebase';
 import { User, Atividade, Resgate } from '../types';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { TrendingUp, Clock, CheckCircle, XCircle, Gift, Award } from 'lucide-react';
-import { motion } from 'motion/react';
+import { TrendingUp, Clock, CheckCircle, XCircle, Gift, Award, X, ExternalLink } from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
 
 interface DashboardProps {
   userData: User | null;
@@ -15,6 +15,7 @@ export default function Dashboard({ userData }: DashboardProps) {
   const [activities, setActivities] = useState<Atividade[]>([]);
   const [resgates, setResgates] = useState<Resgate[]>([]);
   const [loading, setLoading] = useState(true);
+  const [selectedActivity, setSelectedActivity] = useState<Atividade | null>(null);
 
   useEffect(() => {
     if (!userData) return;
@@ -58,8 +59,12 @@ export default function Dashboard({ userData }: DashboardProps) {
     return () => unsubscribe();
   }, [userData]);
 
+  const formatPoints = (value: number) => {
+    return Number.isInteger(value) ? value.toString() : value.toFixed(1).replace('.', ',');
+  };
+
   const stats = [
-    { label: 'Saldo Atual', value: userData?.saldo_creditos || 0, icon: Award, color: 'text-indigo-600', bg: 'bg-indigo-50' },
+    { label: 'Saldo Atual', value: formatPoints(userData?.saldo_creditos || 0), icon: Award, color: 'text-indigo-600', bg: 'bg-indigo-50' },
     { label: 'Atividades Pendentes', value: activities.filter(a => a.status === 'pendente').length, icon: Clock, color: 'text-amber-600', bg: 'bg-amber-50' },
     { label: 'Resgates Realizados', value: resgates.length, icon: Gift, color: 'text-emerald-600', bg: 'bg-emerald-50' },
   ];
@@ -109,9 +114,13 @@ export default function Dashboard({ userData }: DashboardProps) {
               <div className="p-12 text-center text-slate-400 dark:text-slate-500">Nenhuma atividade registrada.</div>
             ) : (
               activities.map((activity) => (
-                <div key={activity.id} className="p-4 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">
+                <div 
+                  key={activity.id} 
+                  onClick={() => setSelectedActivity(activity)}
+                  className="p-4 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer group"
+                >
                   <div className="flex items-center gap-4">
-                    <div className={`p-2 rounded-xl ${
+                    <div className={`p-2 rounded-xl group-hover:scale-110 transition-transform ${
                       activity.status === 'aprovado' ? 'bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600 dark:text-emerald-400' :
                       activity.status === 'recusado' ? 'bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400' :
                       'bg-amber-50 dark:bg-amber-900/20 text-amber-600 dark:text-amber-400'
@@ -125,17 +134,25 @@ export default function Dashboard({ userData }: DashboardProps) {
                       <p className="text-xs text-slate-500 dark:text-slate-400">
                         {format(activity.data.toDate(), "d 'de' MMMM", { locale: ptBR })}
                       </p>
+                      {activity.status === 'recusado' && activity.motivo_recusa && (
+                        <p className="text-[10px] text-red-500 dark:text-red-400 mt-1 font-medium italic">
+                          Motivo: {activity.motivo_recusa}
+                        </p>
+                      )}
                     </div>
                   </div>
-                  <div className="text-right">
-                    <p className="text-sm font-bold text-slate-900 dark:text-white">+{activity.creditos} pts</p>
-                    <p className={`text-[10px] font-bold uppercase tracking-wider ${
-                      activity.status === 'aprovado' ? 'text-emerald-600 dark:text-emerald-400' :
-                      activity.status === 'recusado' ? 'text-red-600 dark:text-red-400' :
-                      'text-amber-600 dark:text-amber-400'
-                    }`}>
-                      {activity.status}
-                    </p>
+                  <div className="text-right flex items-center gap-4">
+                    <div>
+                      <p className="text-sm font-bold text-slate-900 dark:text-white">+{formatPoints(activity.creditos)} pts</p>
+                      <p className={`text-[10px] font-bold uppercase tracking-wider ${
+                        activity.status === 'aprovado' ? 'text-emerald-600 dark:text-emerald-400' :
+                        activity.status === 'recusado' ? 'text-red-600 dark:text-red-400' :
+                        'text-amber-600 dark:text-amber-400'
+                      }`}>
+                        {activity.status}
+                      </p>
+                    </div>
+                    <ExternalLink className="w-4 h-4 text-slate-300 group-hover:text-indigo-500 transition-colors" />
                   </div>
                 </div>
               ))
@@ -181,6 +198,102 @@ export default function Dashboard({ userData }: DashboardProps) {
           </div>
         </section>
       </div>
+
+      {/* Activity Details Modal */}
+      <AnimatePresence>
+        {selectedActivity && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 20 }}
+              className="bg-white dark:bg-slate-900 w-full max-w-md rounded-3xl shadow-2xl overflow-hidden border border-slate-100 dark:border-slate-800"
+            >
+              <div className="p-6 border-b border-slate-50 dark:border-slate-800 flex items-center justify-between">
+                <h3 className="text-xl font-bold text-slate-900 dark:text-white">Detalhes da Atividade</h3>
+                <button 
+                  onClick={() => setSelectedActivity(null)}
+                  className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
+                >
+                  <X className="w-6 h-6 text-slate-400" />
+                </button>
+              </div>
+              
+              <div className="p-6 space-y-6">
+                <div className="flex items-center gap-4">
+                  <div className={`p-3 rounded-2xl ${
+                    selectedActivity.status === 'aprovado' ? 'bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600 dark:text-emerald-400' :
+                    selectedActivity.status === 'recusado' ? 'bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400' :
+                    'bg-amber-50 dark:bg-amber-900/20 text-amber-600 dark:text-amber-400'
+                  }`}>
+                    {selectedActivity.status === 'aprovado' ? <CheckCircle className="w-8 h-8" /> :
+                     selectedActivity.status === 'recusado' ? <XCircle className="w-8 h-8" /> :
+                     <Clock className="w-8 h-8" />}
+                  </div>
+                  <div>
+                    <p className="text-lg font-bold text-slate-900 dark:text-white leading-tight">{selectedActivity.tipo_atividade}</p>
+                    <p className="text-sm text-slate-500 dark:text-slate-400">
+                      {format(selectedActivity.data.toDate(), "d 'de' MMMM 'às' HH:mm", { locale: ptBR })}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="p-4 bg-slate-50 dark:bg-slate-800/50 rounded-2xl">
+                    <p className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1">Status</p>
+                    <p className={`text-sm font-bold uppercase ${
+                      selectedActivity.status === 'aprovado' ? 'text-emerald-600' :
+                      selectedActivity.status === 'recusado' ? 'text-red-600' :
+                      'text-amber-600'
+                    }`}>
+                      {selectedActivity.status}
+                    </p>
+                  </div>
+                  <div className="p-4 bg-slate-50 dark:bg-slate-800/50 rounded-2xl">
+                    <p className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1">Pontuação</p>
+                    <p className="text-sm font-bold text-slate-900 dark:text-white">+{formatPoints(selectedActivity.creditos)} pts</p>
+                  </div>
+                </div>
+
+                {selectedActivity.status === 'recusado' && selectedActivity.motivo_recusa && (
+                  <div className="p-4 bg-red-50 dark:bg-red-900/10 border border-red-100 dark:border-red-900/20 rounded-2xl">
+                    <p className="text-[10px] font-bold text-red-400 uppercase tracking-wider mb-1">Motivo da Recusa</p>
+                    <p className="text-sm text-red-600 dark:text-red-400 font-medium italic">"{selectedActivity.motivo_recusa}"</p>
+                  </div>
+                )}
+
+                {selectedActivity.observacao && (
+                  <div>
+                    <p className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-2">Sua Observação</p>
+                    <p className="text-sm text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-100 dark:border-slate-800">
+                      {selectedActivity.observacao}
+                    </p>
+                  </div>
+                )}
+
+                {selectedActivity.anexo_url && (
+                  <a 
+                    href={selectedActivity.anexo_url} 
+                    target="_blank" 
+                    rel="noreferrer"
+                    className="w-full py-4 bg-indigo-50 dark:bg-indigo-900/20 text-indigo-600 dark:text-indigo-400 font-bold rounded-2xl flex items-center justify-center gap-2 hover:bg-indigo-100 dark:hover:bg-indigo-900/30 transition-all"
+                  >
+                    <ExternalLink className="w-5 h-5" />
+                    Ver Evidência no Pipedrive
+                  </a>
+                )}
+
+                <button 
+                  onClick={() => setSelectedActivity(null)}
+                  className="w-full py-4 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-bold rounded-2xl hover:bg-slate-200 dark:hover:bg-slate-700 transition-all"
+                >
+                  Fechar
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
