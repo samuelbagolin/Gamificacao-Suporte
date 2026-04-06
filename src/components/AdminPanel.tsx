@@ -28,7 +28,7 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
 
   // New User Form
   const [showUserForm, setShowUserForm] = useState(false);
-  const [newUser, setNewUser] = useState({ nome: '', email: '', password: '', tipo: 'colaborador' as UserRole, equipe: '', setor: '', foto_url: '' });
+  const [newUser, setNewUser] = useState({ nome: '', email: '', password: '', tipo: 'colaborador' as UserRole, equipe: '', setor: '', foto_url: '', lider_id: '' });
 
   // New Activity Type Form
   const [showActivityTypeForm, setShowActivityTypeForm] = useState(false);
@@ -74,60 +74,6 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
     };
   }, [userData]);
 
-  const handleProcessWeeklyBonuses = async () => {
-    if (userData?.tipo !== 'admin') {
-      alert('Apenas administradores podem processar bônus semanais.');
-      return;
-    }
-    // This is a simplified version for the demo
-    // In a real app, this would be a cloud function
-    try {
-      const teams: { [key: string]: number } = {};
-      users.forEach(u => {
-        if (u.equipe) {
-          teams[u.equipe] = (teams[u.equipe] || 0) + u.saldo_creditos;
-        }
-      });
-
-      // 1. Bonus for average > 50
-      // 2. Bonus for best team
-      let bestTeam = '';
-      let maxCredits = -1;
-
-      for (const team in teams) {
-        if (teams[team] > maxCredits) {
-          maxCredits = teams[team];
-          bestTeam = team;
-        }
-
-        // Find leaders of this team
-        const teamLeaders = users.filter(u => u.equipe === team && u.tipo === 'líder');
-        for (const leader of teamLeaders) {
-          if (teams[team] >= 50) {
-            await updateDoc(doc(db, 'users', leader.id), { 
-              saldo_creditos: increment(20),
-              pontos_totais: increment(20)
-            });
-          }
-        }
-      }
-
-      if (bestTeam) {
-        const bestTeamLeaders = users.filter(u => u.equipe === bestTeam && u.tipo === 'líder');
-        for (const leader of bestTeamLeaders) {
-          await updateDoc(doc(db, 'users', leader.id), { 
-            saldo_creditos: increment(30),
-            pontos_totais: increment(30)
-          });
-        }
-      }
-
-      alert('Bônus semanais processados com sucesso!');
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
   const handleApproveActivity = async (activity: Atividade) => {
     if (userData?.tipo !== 'admin' && userData?.tipo !== 'líder') return;
     try {
@@ -140,19 +86,16 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
         pontos_totais: increment(activity.creditos)
       });
 
-      // Leader Bonus Logic (10% to leader)
+      // Leader Bonus Logic (10% to specific leader)
       const userDoc = await getDoc(userRef);
       const user = userDoc.data() as User;
-      if (user.equipe) {
-        const leadersQuery = query(collection(db, 'users'), where('equipe', '==', user.equipe), where('tipo', '==', 'líder'));
-        const leadersSnapshot = await getDocs(leadersQuery);
-        leadersSnapshot.docs.forEach(async (leaderDoc) => {
-          const leaderRef = doc(db, 'users', leaderDoc.id);
-          const bonus = activity.creditos * 0.1;
-          await updateDoc(leaderRef, { 
-            saldo_creditos: increment(bonus),
-            pontos_totais: increment(bonus)
-          });
+      
+      if (user.lider_id) {
+        const leaderRef = doc(db, 'users', user.lider_id);
+        const bonus = Number(activity.creditos) * 0.1;
+        await updateDoc(leaderRef, { 
+          saldo_creditos: increment(bonus),
+          pontos_totais: increment(bonus)
         });
       }
     } catch (err) {
@@ -227,6 +170,14 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
   const handleAddUser = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
+      // Check if user already exists in Firestore by email
+      const usersQuery = query(collection(db, 'users'), where('email', '==', newUser.email));
+      const usersSnapshot = await getDocs(usersQuery);
+      if (!usersSnapshot.empty) {
+        alert('Este e-mail já está cadastrado no sistema.');
+        return;
+      }
+
       // Create user in Firebase Auth using a secondary app instance
       // to avoid logging out the current admin user
       const secondaryAppName = `secondary-app-${Date.now()}`;
@@ -248,22 +199,27 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
         equipe: newUser.equipe,
         setor: newUser.setor,
         foto_url: newUser.foto_url,
+        lider_id: newUser.lider_id || null,
         saldo_creditos: 0,
         pontos_totais: 0,
       });
 
       alert('Usuário criado com sucesso no Firebase Auth e Firestore!');
-      setNewUser({ nome: '', email: '', password: '', tipo: 'colaborador', equipe: '', setor: '', foto_url: '' });
+      setNewUser({ nome: '', email: '', password: '', tipo: 'colaborador', equipe: '', setor: '', foto_url: '', lider_id: '' });
       setShowUserForm(false);
     } catch (err: any) {
       console.error(err);
-      alert(`Erro ao criar usuário: ${err.message}`);
+      if (err.code === 'auth/email-already-in-use') {
+        alert('Este e-mail já está em uso por outro usuário.');
+      } else {
+        alert(`Erro ao criar usuário: ${err.message}`);
+      }
     }
   };
 
   const handleDeletePrize = async (id: string) => {
-    if (userData?.tipo !== 'admin') {
-      alert('Apenas administradores podem excluir prêmios.');
+    if (userData?.tipo !== 'admin' && userData?.tipo !== 'líder') {
+      alert('Apenas administradores ou líderes podem excluir prêmios.');
       return;
     }
     try {
@@ -291,8 +247,8 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
   };
 
   const handleDeleteUser = async (id: string) => {
-    if (userData?.tipo !== 'admin') {
-      alert('Apenas administradores podem excluir usuários.');
+    if (userData?.tipo !== 'admin' && userData?.tipo !== 'líder') {
+      alert('Apenas administradores ou líderes podem excluir usuários.');
       return;
     }
     try {
@@ -307,17 +263,37 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
     if (!editingUser) return;
     try {
       const userRef = doc(db, 'users', editingUser.id);
+      const oldUser = users.find(u => u.id === editingUser.id);
+      
+      // Calculate point differences
+      const diffTotal = Number(editingUser.pontos_totais || 0) - (oldUser?.pontos_totais || 0);
+      const diffSaldo = Number(editingUser.saldo_creditos || 0) - (oldUser?.saldo_creditos || 0);
+
       await updateDoc(userRef, {
         nome: editingUser.nome,
         email: editingUser.email,
-        equipe: editingUser.equipe,
-        setor: editingUser.setor,
-        foto_url: editingUser.foto_url,
-        tipo: editingUser.tipo
+        equipe: editingUser.equipe || '',
+        setor: editingUser.setor || '',
+        foto_url: editingUser.foto_url || '',
+        tipo: editingUser.tipo,
+        lider_id: editingUser.lider_id || null,
+        saldo_creditos: Number(editingUser.saldo_creditos || 0),
+        pontos_totais: Number(editingUser.pontos_totais || 0)
       });
+
+      // If points changed and there's a leader, update the leader automatically (10% of the diff)
+      if (editingUser.lider_id && (diffTotal !== 0 || diffSaldo !== 0)) {
+        const leaderRef = doc(db, 'users', editingUser.lider_id);
+        await updateDoc(leaderRef, {
+          saldo_creditos: increment(diffSaldo * 0.1),
+          pontos_totais: increment(diffTotal * 0.1)
+        });
+      }
+
       setEditingUser(null);
     } catch (err) {
       console.error(err);
+      alert('Erro ao atualizar usuário.');
     }
   };
 
@@ -356,8 +332,11 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
   };
 
   const handleDeleteActivityType = async (id: string) => {
-    if (confirm('Tem certeza que deseja excluir este tipo de atividade?')) {
+    try {
       await deleteDoc(doc(db, 'tipos_atividades', id));
+    } catch (err) {
+      console.error(err);
+      alert('Erro ao excluir tipo de atividade.');
     }
   };
 
@@ -375,16 +354,13 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
         <div>
           <h1 className="text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Painel de Administração 🛡️</h1>
           <p className="text-slate-500 dark:text-slate-400 mt-1">Gerencie usuários, aprove atividades e controle o estoque de prêmios.</p>
+          <div className="mt-2 p-3 bg-indigo-50 dark:bg-indigo-900/20 border border-indigo-100 dark:border-indigo-800 rounded-xl">
+            <p className="text-xs text-indigo-700 dark:text-indigo-300 font-medium flex items-center gap-2">
+              <Trophy className="w-3 h-3" />
+              <b>Cálculo de Líderes:</b> Os líderes recebem automaticamente um bônus de 10% sobre o valor de cada atividade aprovada de seus colaboradores vinculados.
+            </p>
+          </div>
         </div>
-        {userData?.tipo === 'admin' && (
-          <button
-            onClick={handleProcessWeeklyBonuses}
-            className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white font-bold rounded-xl shadow-lg shadow-amber-100 dark:shadow-none transition-all flex items-center gap-2 text-sm"
-          >
-            <Trophy className="w-4 h-4" />
-            Processar Bônus Semanais
-          </button>
-        )}
       </header>
 
       <div className="flex flex-wrap gap-2 p-1 bg-slate-100 dark:bg-slate-800 rounded-2xl w-fit">
@@ -773,6 +749,21 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
                     className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
                   />
                 </div>
+                {newUser.tipo === 'colaborador' && (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">Líder Responsável</label>
+                    <select
+                      value={newUser.lider_id}
+                      onChange={(e) => setNewUser({ ...newUser, lider_id: e.target.value })}
+                      className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                    >
+                      <option value="">Nenhum Líder</option>
+                      {users.filter(u => u.tipo === 'líder' || u.tipo === 'admin').map(leader => (
+                        <option key={leader.id} value={leader.id}>{leader.nome}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 <div className="md:col-span-2 lg:col-span-3 flex gap-2 justify-end">
                   <button type="button" onClick={() => setShowUserForm(false)} className="px-6 py-2 bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 font-bold rounded-xl border border-slate-200 dark:border-slate-700">Cancelar</button>
                   <button type="submit" className="px-8 py-2 bg-indigo-600 text-white font-bold rounded-xl shadow-md">Criar Usuário</button>
@@ -846,6 +837,39 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
                     className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
                   />
                 </div>
+                {editingUser.tipo === 'colaborador' && (
+                  <div>
+                    <label className="block text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase mb-1">Líder Responsável</label>
+                    <select
+                      value={editingUser.lider_id || ''}
+                      onChange={(e) => setEditingUser({ ...editingUser, lider_id: e.target.value })}
+                      className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                    >
+                      <option value="">Nenhum Líder</option>
+                      {users.filter(u => u.tipo === 'líder' || u.tipo === 'admin').map(leader => (
+                        <option key={leader.id} value={leader.id}>{leader.nome}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <div>
+                  <label className="block text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase mb-1">Saldo de Créditos</label>
+                  <input
+                    type="number"
+                    value={editingUser.saldo_creditos || 0}
+                    onChange={(e) => setEditingUser({ ...editingUser, saldo_creditos: Number(e.target.value) })}
+                    className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase mb-1">Pontos Totais</label>
+                  <input
+                    type="number"
+                    value={editingUser.pontos_totais || 0}
+                    onChange={(e) => setEditingUser({ ...editingUser, pontos_totais: Number(e.target.value) })}
+                    className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                  />
+                </div>
                 <div className="md:col-span-2 lg:col-span-3 flex gap-2 justify-end">
                   <button type="button" onClick={() => setEditingUser(null)} className="px-6 py-2 bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 font-bold rounded-xl border border-slate-200 dark:border-slate-700">Cancelar</button>
                   <button type="submit" className="px-8 py-2 bg-indigo-600 text-white font-bold rounded-xl shadow-md">Salvar Alterações</button>
@@ -907,7 +931,7 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
                           >
                             <Edit2 className="w-4 h-4" />
                           </button>
-                          {userData?.tipo === 'admin' && (
+                          {(userData?.tipo === 'admin' || userData?.tipo === 'líder') && (
                             <button 
                               onClick={() => handleDeleteUser(user.id)}
                               className="p-2 text-slate-400 hover:text-red-600 transition-colors"
@@ -1076,7 +1100,7 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
                     >
                       <Edit2 className="w-4 h-4" />
                     </button>
-                    {userData?.tipo === 'admin' && (
+                    {(userData?.tipo === 'admin' || userData?.tipo === 'líder') && (
                       <button
                         onClick={() => handleDeletePrize(premio.id)}
                         className="p-2 text-slate-300 hover:text-red-600 transition-colors"

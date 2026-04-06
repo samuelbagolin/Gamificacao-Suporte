@@ -12,6 +12,7 @@ export interface User {
   saldo_creditos: number;
   pontos_totais: number;
   foto_url?: string;
+  lider_id?: string;
 }
 
 export type AtividadeStatus = 'pendente' | 'aprovado' | 'recusado';
