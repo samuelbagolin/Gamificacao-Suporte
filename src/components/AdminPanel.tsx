@@ -5,7 +5,7 @@ import { getAuth, createUserWithEmailAndPassword, signOut as signOutAuth } from 
 import { db } from '../firebase';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { User, Atividade, Premio, Resgate, UserRole, TipoAtividade } from '../types';
-import { CheckCircle, XCircle, Users, Gift, Clock, ShieldCheck, Plus, Trash2, Edit2, ExternalLink, Award, Trophy, ListChecks, X, RefreshCw } from 'lucide-react';
+import { CheckCircle, XCircle, Users, Gift, Clock, ShieldCheck, Plus, Trash2, Edit2, ExternalLink, Award, Trophy, ListChecks, X, RefreshCw, History, Search, ChevronDown, ChevronUp } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import React from 'react';
 
@@ -41,6 +41,12 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
 
+  // History states
+  const [historyActivities, setHistoryActivities] = useState<Atividade[]>([]);
+  const [historyResgates, setHistoryResgates] = useState<Resgate[]>([]);
+  const [searchHistory, setSearchHistory] = useState('');
+  const [expandedUser, setExpandedUser] = useState<string | null>(null);
+
   const [isRejecting, setIsRejecting] = useState<string | null>(null);
   const [motivoRecusa, setMotivoRecusa] = useState('');
 
@@ -71,6 +77,14 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
       setActivityTypes(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as TipoAtividade)));
     });
 
+    const unsubHistoryActivities = onSnapshot(query(collection(db, 'atividades'), where('status', 'in', ['aprovado', 'recusado'])), (snapshot) => {
+      setHistoryActivities(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Atividade)));
+    });
+
+    const unsubHistoryResgates = onSnapshot(query(collection(db, 'resgates'), where('status', 'in', ['aprovado', 'entregue'])), (snapshot) => {
+      setHistoryResgates(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Resgate)));
+    });
+
     setLoading(false);
     return () => {
       unsubUsers();
@@ -78,6 +92,8 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
       unsubPremios();
       unsubResgates();
       unsubActivityTypes();
+      unsubHistoryActivities();
+      unsubHistoryResgates();
     };
   }, [userData]);
 
@@ -506,6 +522,7 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
 
   const tabs = [
     { id: 'atividades', label: 'Aprovações', icon: Clock, count: activities.length },
+    { id: 'historico', label: 'Histórico', icon: History },
     { id: 'tipos_atividades', label: 'Atividades', icon: ListChecks, count: activityTypes.length },
     { id: 'resgates', label: 'Resgates', icon: Gift, count: resgates.length },
     { id: 'usuarios', label: 'Usuários', icon: Users, count: users.length },
@@ -658,6 +675,149 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
                 </div>
               ))
             )}
+          </div>
+        )}
+
+        {activeTab === 'historico' && (
+          <div className="p-6 space-y-6">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <h3 className="font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <History className="w-5 h-5 text-indigo-600" />
+                Histórico por Colaborador
+              </h3>
+              <div className="relative w-full md:w-64">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="Buscar colaborador..."
+                  value={searchHistory}
+                  onChange={(e) => setSearchHistory(e.target.value)}
+                  className="w-full pl-10 pr-4 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-4">
+              {users
+                .filter(u => u.nome.toLowerCase().includes(searchHistory.toLowerCase()) || u.email.toLowerCase().includes(searchHistory.toLowerCase()))
+                .map((user) => {
+                  const userActivities = historyActivities.filter(a => a.user_id === user.id);
+                  const userResgates = historyResgates.filter(r => r.user_id === user.id);
+                  const isExpanded = expandedUser === user.id;
+
+                  if (userActivities.length === 0 && userResgates.length === 0) return null;
+
+                  return (
+                    <div key={user.id} className="border border-slate-100 dark:border-slate-800 rounded-2xl overflow-hidden">
+                      <button
+                        onClick={() => setExpandedUser(isExpanded ? null : user.id)}
+                        className="w-full p-4 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/30 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                      >
+                        <div className="flex items-center gap-3">
+                          {user.foto_url ? (
+                            <img src={user.foto_url} alt={user.nome} className="w-10 h-10 rounded-full object-cover border border-indigo-100" />
+                          ) : (
+                            <div className="w-10 h-10 rounded-full bg-indigo-50 dark:bg-indigo-900/20 flex items-center justify-center text-indigo-700 dark:text-indigo-400 font-bold text-sm">
+                              {user.nome.charAt(0).toUpperCase()}
+                            </div>
+                          )}
+                          <div className="text-left">
+                            <p className="text-sm font-bold text-slate-900 dark:text-white">{user.nome}</p>
+                            <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">
+                              {userActivities.filter(a => a.status === 'aprovado').length} aprovadas • {userActivities.filter(a => a.status === 'recusado').length} recusadas • {userResgates.length} resgates
+                            </p>
+                          </div>
+                        </div>
+                        {isExpanded ? <ChevronUp className="w-5 h-5 text-slate-400" /> : <ChevronDown className="w-5 h-5 text-slate-400" />}
+                      </button>
+
+                      <AnimatePresence>
+                        {isExpanded && (
+                          <motion.div
+                            initial={{ height: 0, opacity: 0 }}
+                            animate={{ height: 'auto', opacity: 1 }}
+                            exit={{ height: 0, opacity: 0 }}
+                            className="border-t border-slate-100 dark:border-slate-800"
+                          >
+                            <div className="p-4 space-y-6">
+                              {/* Activities History */}
+                              <div>
+                                <h4 className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-3 flex items-center gap-2">
+                                  <ListChecks className="w-3 h-3" />
+                                  Atividades Processadas
+                                </h4>
+                                {userActivities.length === 0 ? (
+                                  <p className="text-xs text-slate-400 italic">Nenhuma atividade processada.</p>
+                                ) : (
+                                  <div className="space-y-2">
+                                    {userActivities.sort((a, b) => b.data.toMillis() - a.data.toMillis()).map((activity) => (
+                                      <div key={activity.id} className="p-3 bg-white dark:bg-slate-900 border border-slate-50 dark:border-slate-800 rounded-xl flex items-center justify-between gap-4">
+                                        <div className="flex items-center gap-3">
+                                          <div className={`p-1.5 rounded-lg ${
+                                            activity.status === 'aprovado' ? 'bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600' : 'bg-red-50 dark:bg-red-900/20 text-red-600'
+                                          }`}>
+                                            {activity.status === 'aprovado' ? <CheckCircle className="w-4 h-4" /> : <XCircle className="w-4 h-4" />}
+                                          </div>
+                                          <div>
+                                            <p className="text-xs font-bold text-slate-900 dark:text-white">{activity.tipo_atividade}</p>
+                                            <p className="text-[10px] text-slate-500">{activity.data.toDate().toLocaleDateString('pt-BR')}</p>
+                                            {activity.status === 'recusado' && activity.motivo_recusa && (
+                                              <p className="text-[10px] text-red-500 italic mt-0.5">Motivo: {activity.motivo_recusa}</p>
+                                            )}
+                                          </div>
+                                        </div>
+                                        <div className="text-right">
+                                          <p className={`text-xs font-bold ${activity.status === 'aprovado' ? 'text-emerald-600' : 'text-slate-400 line-through'}`}>
+                                            {activity.status === 'aprovado' ? `+${formatPoints(activity.creditos)} pts` : `${formatPoints(activity.creditos)} pts`}
+                                          </p>
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* Resgates History */}
+                              <div>
+                                <h4 className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-3 flex items-center gap-2">
+                                  <Gift className="w-3 h-3" />
+                                  Resgates Realizados
+                                </h4>
+                                {userResgates.length === 0 ? (
+                                  <p className="text-xs text-slate-400 italic">Nenhum resgate realizado.</p>
+                                ) : (
+                                  <div className="space-y-2">
+                                    {userResgates.sort((a, b) => b.data.toMillis() - a.data.toMillis()).map((resgate) => (
+                                      <div key={resgate.id} className="p-3 bg-white dark:bg-slate-900 border border-slate-50 dark:border-slate-800 rounded-xl flex items-center justify-between gap-4">
+                                        <div className="flex items-center gap-3">
+                                          <div className="p-1.5 bg-indigo-50 dark:bg-indigo-900/20 text-indigo-600 rounded-lg">
+                                            <Gift className="w-4 h-4" />
+                                          </div>
+                                          <div>
+                                            <p className="text-xs font-bold text-slate-900 dark:text-white">{resgate.premioName}</p>
+                                            <p className="text-[10px] text-slate-500">{resgate.data.toDate().toLocaleDateString('pt-BR')}</p>
+                                          </div>
+                                        </div>
+                                        <div className="text-right">
+                                          <span className={`px-2 py-0.5 rounded-full text-[8px] font-bold uppercase tracking-wider ${
+                                            resgate.status === 'entregue' ? 'bg-emerald-100 text-emerald-700' : 'bg-indigo-100 text-indigo-700'
+                                          }`}>
+                                            {resgate.status}
+                                          </span>
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+                    </div>
+                  );
+                })}
+            </div>
           </div>
         )}
 
