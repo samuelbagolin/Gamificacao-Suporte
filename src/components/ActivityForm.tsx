@@ -9,10 +9,11 @@ import React from 'react';
 
 interface ActivityFormProps {
   userData: User | null;
+  activeSector: string;
   onComplete: () => void;
 }
 
-export default function ActivityForm({ userData, onComplete }: ActivityFormProps) {
+export default function ActivityForm({ userData, activeSector, onComplete }: ActivityFormProps) {
   const [activityTypes, setActivityTypes] = useState<TipoAtividade[]>([]);
   const [tipoAtividade, setTipoAtividade] = useState('');
   const [observacao, setObservacao] = useState('');
@@ -23,14 +24,16 @@ export default function ActivityForm({ userData, onComplete }: ActivityFormProps
 
   useEffect(() => {
     const unsub = onSnapshot(collection(db, 'tipos_atividades'), (snapshot) => {
-      const types = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as TipoAtividade));
+      const types = snapshot.docs
+        .map(doc => ({ id: doc.id, ...doc.data() } as TipoAtividade))
+        .filter(t => !t.setor || t.setor === activeSector);
       setActivityTypes(types);
-      if (types.length > 0 && !tipoAtividade) {
+      if (types.length > 0) {
         setTipoAtividade(types[0].value);
       }
     });
     return () => unsub();
-  }, []);
+  }, [activeSector]);
 
   const formatPoints = (value: number) => {
     return Number.isInteger(value) ? value.toString() : value.toFixed(1).replace('.', ',');
@@ -55,6 +58,7 @@ export default function ActivityForm({ userData, onComplete }: ActivityFormProps
         creditos: selectedType?.credits || 0,
         data: Timestamp.now(),
         observacao,
+        setor: userData.setor || activeSector || 'Agendamento',
       });
 
       setSuccess(true);

@@ -7,9 +7,10 @@ import { motion, AnimatePresence } from 'motion/react';
 
 interface RewardsStoreProps {
   userData: User | null;
+  activeSector: string;
 }
 
-export default function RewardsStore({ userData }: RewardsStoreProps) {
+export default function RewardsStore({ userData, activeSector }: RewardsStoreProps) {
   const [premios, setPremios] = useState<Premio[]>([]);
   const [loading, setLoading] = useState(true);
   const [redeeming, setRedeeming] = useState<string | null>(null);
@@ -19,13 +20,15 @@ export default function RewardsStore({ userData }: RewardsStoreProps) {
   useEffect(() => {
     const q = query(collection(db, 'premios'), where('ativo', '==', true));
     const unsubscribe = onSnapshot(q, (snapshot) => {
-      const docs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Premio));
+      const docs = snapshot.docs
+        .map(doc => ({ id: doc.id, ...doc.data() } as Premio))
+        .filter(p => !p.setor || p.setor === activeSector);
       setPremios(docs);
       setLoading(false);
     });
 
     return () => unsubscribe();
-  }, []);
+  }, [activeSector]);
 
   const formatPoints = (value: number) => {
     return Number.isInteger(value) ? value.toString() : value.toFixed(1).replace('.', ',');
@@ -57,6 +60,7 @@ export default function RewardsStore({ userData }: RewardsStoreProps) {
         creditos_gastos: premio.creditos_necessarios,
         status: 'pendente',
         data: Timestamp.now(),
+        setor: userData.setor || activeSector || 'Agendamento',
       });
 
       // 2. Deduct credits from user

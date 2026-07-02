@@ -9,9 +9,10 @@ import { motion, AnimatePresence } from 'motion/react';
 
 interface DashboardProps {
   userData: User | null;
+  activeSector?: string;
 }
 
-export default function Dashboard({ userData }: DashboardProps) {
+export default function Dashboard({ userData, activeSector }: DashboardProps) {
   const [activities, setActivities] = useState<Atividade[]>([]);
   const [resgates, setResgates] = useState<Resgate[]>([]);
   const [loading, setLoading] = useState(true);

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { collection, query, where, onSnapshot, doc, updateDoc, increment, addDoc, Timestamp, deleteDoc, getDoc, getDocs, setDoc } from 'firebase/firestore';
 import { initializeApp, getApp, getApps } from 'firebase/app';
 import { getAuth, createUserWithEmailAndPassword, signOut as signOutAuth } from 'firebase/auth';
@@ -8,14 +8,17 @@ import { User, Atividade, Premio, Resgate, UserRole, TipoAtividade } from '../ty
 import { CheckCircle, XCircle, Users, Gift, Clock, ShieldCheck, Plus, Trash2, Edit2, ExternalLink, Award, Trophy, ListChecks, X, RefreshCw, History, Search, ChevronDown, ChevronUp } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import React from 'react';
+import { SETORES } from '../constants';
 
 interface AdminPanelProps {
   userData: User | null;
+  activeSector: string;
 }
 
-export default function AdminPanel({ userData }: AdminPanelProps) {
+export default function AdminPanel({ userData, activeSector }: AdminPanelProps) {
   const [activeTab, setActiveTab] = useState('atividades');
   const [users, setUsers] = useState<User[]>([]);
+  const [allUsers, setAllUsers] = useState<User[]>([]);
   const [activities, setActivities] = useState<Atividade[]>([]);
   const [premios, setPremios] = useState<Premio[]>([]);
   const [resgates, setResgates] = useState<Resgate[]>([]);
@@ -24,7 +27,7 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
 
   // New Prize Form
   const [showPrizeForm, setShowPrizeForm] = useState(false);
-  const [newPrize, setNewPrize] = useState({ nome: '', creditos_necessarios: 0, foto_url: '', quantidade: 0 });
+  const [newPrize, setNewPrize] = useState({ nome: '', creditos_necessarios: 0, foto_url: '', quantidade: 0, setor: '' });
 
   // New User Form
   const [showUserForm, setShowUserForm] = useState(false);
@@ -32,7 +35,7 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
 
   // New Activity Type Form
   const [showActivityTypeForm, setShowActivityTypeForm] = useState(false);
-  const [newActivityType, setNewActivityType] = useState({ label: '', credits: 0 });
+  const [newActivityType, setNewActivityType] = useState({ label: '', credits: 0, setor: '' });
 
   // Editing states
   const [editingUser, setEditingUser] = useState<User | null>(null);
@@ -47,6 +50,46 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
   const [searchHistory, setSearchHistory] = useState('');
   const [expandedUser, setExpandedUser] = useState<string | null>(null);
 
+  const filteredActivities = useMemo(() => {
+    if (userData?.tipo === 'líder') {
+      return activities.filter(a => {
+        const u = allUsers.find(user => user.id === a.user_id);
+        return u && u.lider_id === userData.id;
+      });
+    }
+    return activities;
+  }, [activities, allUsers, userData]);
+
+  const filteredResgates = useMemo(() => {
+    if (userData?.tipo === 'líder') {
+      return resgates.filter(r => {
+        const u = allUsers.find(user => user.id === r.user_id);
+        return u && u.lider_id === userData.id;
+      });
+    }
+    return resgates;
+  }, [resgates, allUsers, userData]);
+
+  const filteredHistoryActivities = useMemo(() => {
+    if (userData?.tipo === 'líder') {
+      return historyActivities.filter(a => {
+        const u = allUsers.find(user => user.id === a.user_id);
+        return u && u.lider_id === userData.id;
+      });
+    }
+    return historyActivities;
+  }, [historyActivities, allUsers, userData]);
+
+  const filteredHistoryResgates = useMemo(() => {
+    if (userData?.tipo === 'líder') {
+      return historyResgates.filter(r => {
+        const u = allUsers.find(user => user.id === r.user_id);
+        return u && u.lider_id === userData.id;
+      });
+    }
+    return historyResgates;
+  }, [historyResgates, allUsers, userData]);
+
   const [isRejecting, setIsRejecting] = useState<string | null>(null);
   const [motivoRecusa, setMotivoRecusa] = useState('');
 
@@ -58,31 +101,62 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
     if (!userData || (userData.tipo !== 'admin' && userData.tipo !== 'líder')) return;
 
     const unsubUsers = onSnapshot(collection(db, 'users'), (snapshot) => {
-      setUsers(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as User)));
+      let docs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as User));
+      setAllUsers(docs);
+      if (userData.tipo === 'líder') {
+        docs = docs.filter(u => u.lider_id === userData.id);
+      } else if (activeSector && activeSector !== 'Todos') {
+        docs = docs.filter(u => u.setor === activeSector);
+      }
+      setUsers(docs);
     });
 
     const unsubActivities = onSnapshot(query(collection(db, 'atividades'), where('status', '==', 'pendente')), (snapshot) => {
-      setActivities(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Atividade)));
+      let docs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Atividade));
+      if (activeSector && activeSector !== 'Todos') {
+        docs = docs.filter(a => a.setor === activeSector);
+      }
+      setActivities(docs);
     });
 
     const unsubPremios = onSnapshot(collection(db, 'premios'), (snapshot) => {
-      setPremios(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Premio)));
+      let docs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Premio));
+      if (activeSector && activeSector !== 'Todos') {
+        docs = docs.filter(p => !p.setor || p.setor === activeSector);
+      }
+      setPremios(docs);
     });
 
     const unsubResgates = onSnapshot(query(collection(db, 'resgates'), where('status', '!=', 'entregue')), (snapshot) => {
-      setResgates(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Resgate)));
+      let docs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Resgate));
+      if (activeSector && activeSector !== 'Todos') {
+        docs = docs.filter(r => r.setor === activeSector);
+      }
+      setResgates(docs);
     });
 
     const unsubActivityTypes = onSnapshot(collection(db, 'tipos_atividades'), (snapshot) => {
-      setActivityTypes(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as TipoAtividade)));
+      let docs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as TipoAtividade));
+      if (activeSector && activeSector !== 'Todos') {
+        docs = docs.filter(t => !t.setor || t.setor === activeSector);
+      }
+      setActivityTypes(docs);
     });
 
     const unsubHistoryActivities = onSnapshot(query(collection(db, 'atividades'), where('status', 'in', ['aprovado', 'recusado'])), (snapshot) => {
-      setHistoryActivities(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Atividade)));
+      let docs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Atividade));
+      if (activeSector && activeSector !== 'Todos') {
+        docs = docs.filter(a => a.setor === activeSector);
+      }
+      setHistoryActivities(docs);
     });
 
     const unsubHistoryResgates = onSnapshot(query(collection(db, 'resgates'), where('status', 'in', ['aprovado', 'entregue'])), (snapshot) => {
-      setHistoryResgates(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Resgate)));
+      let docs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Resgate));
+      if (activeSector && activeSector !== 'Todos') {
+        docs = docs.filter(r => r.setor === activeSector);
+      }
+      setHistoryResgates(docs);
     });
 
     setLoading(false);
@@ -95,7 +169,7 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
       unsubHistoryActivities();
       unsubHistoryResgates();
     };
-  }, [userData]);
+  }, [userData, activeSector]);
 
   const handleRecalculateUserScore = async (userId: string, isRecursive = false) => {
     if (!userData) return;
@@ -338,10 +412,14 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
   const handleAddPrize = async (e: React.FormEvent) => {
     e.preventDefault();
     await addDoc(collection(db, 'premios'), {
-      ...newPrize,
-      ativo: true
+      nome: newPrize.nome,
+      creditos_necessarios: newPrize.creditos_necessarios,
+      foto_url: newPrize.foto_url,
+      quantidade: newPrize.quantidade,
+      ativo: true,
+      setor: newPrize.setor || (activeSector !== 'Todos' ? activeSector : 'Agendamento')
     });
-    setNewPrize({ nome: '', creditos_necessarios: 0, foto_url: '', quantidade: 0 });
+    setNewPrize({ nome: '', creditos_necessarios: 0, foto_url: '', quantidade: 0, setor: '' });
     setShowPrizeForm(false);
   };
 
@@ -375,7 +453,7 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
         email: newUser.email,
         tipo: newUser.tipo,
         equipe: newUser.equipe,
-        setor: newUser.setor,
+        setor: newUser.setor || (activeSector !== 'Todos' ? activeSector : 'Agendamento'),
         foto_url: newUser.foto_url,
         lider_id: newUser.lider_id || null,
         saldo_creditos: 0,
@@ -487,9 +565,10 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
       await addDoc(collection(db, 'tipos_atividades'), {
         label: newActivityType.label,
         value: newActivityType.label,
-        credits: Number(newActivityType.credits)
+        credits: Number(newActivityType.credits),
+        setor: newActivityType.setor || (activeSector !== 'Todos' ? activeSector : 'Agendamento')
       });
-      setNewActivityType({ label: '', credits: 0 });
+      setNewActivityType({ label: '', credits: 0, setor: '' });
       setShowActivityTypeForm(false);
     } catch (err) {
       console.error(err);
@@ -521,10 +600,10 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
   };
 
   const tabs = [
-    { id: 'atividades', label: 'Aprovações', icon: Clock, count: activities.length },
+    { id: 'atividades', label: 'Aprovações', icon: Clock, count: filteredActivities.length },
     { id: 'historico', label: 'Histórico', icon: History },
     { id: 'tipos_atividades', label: 'Atividades', icon: ListChecks, count: activityTypes.length },
-    { id: 'resgates', label: 'Resgates', icon: Gift, count: resgates.length },
+    { id: 'resgates', label: 'Resgates', icon: Gift, count: filteredResgates.length },
     { id: 'usuarios', label: 'Usuários', icon: Users, count: users.length },
     { id: 'premios', label: 'Prêmios', icon: Award, count: premios.length },
   ];
@@ -631,10 +710,10 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
 
         {activeTab === 'atividades' && (
           <div className="divide-y divide-slate-50 dark:divide-slate-800">
-            {activities.length === 0 ? (
+            {filteredActivities.length === 0 ? (
               <div className="p-20 text-center text-slate-400 dark:text-slate-500">Nenhuma atividade pendente de aprovação.</div>
             ) : (
-              activities.map((activity) => (
+              filteredActivities.map((activity) => (
                 <div key={activity.id} className="p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div className="flex items-start gap-4">
                     {activity.userPhoto ? (
@@ -701,8 +780,8 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
               {users
                 .filter(u => u.nome.toLowerCase().includes(searchHistory.toLowerCase()) || u.email.toLowerCase().includes(searchHistory.toLowerCase()))
                 .map((user) => {
-                  const userActivities = historyActivities.filter(a => a.user_id === user.id);
-                  const userResgates = historyResgates.filter(r => r.user_id === user.id);
+                  const userActivities = filteredHistoryActivities.filter(a => a.user_id === user.id);
+                  const userResgates = filteredHistoryResgates.filter(r => r.user_id === user.id);
                   const isExpanded = expandedUser === user.id;
 
                   if (userActivities.length === 0 && userResgates.length === 0) return null;
@@ -863,6 +942,22 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
                     required
                   />
                 </div>
+                <div className="md:col-span-2">
+                  <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">Setor</label>
+                  <select
+                    value={newActivityType.setor || (activeSector !== 'Todos' ? activeSector : 'Agendamento')}
+                    onChange={(e) => setNewActivityType({ ...newActivityType, setor: e.target.value })}
+                    className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                  >
+                    {activeSector !== 'Todos' ? (
+                      <option value={activeSector}>{activeSector}</option>
+                    ) : (
+                      SETORES.map(s => (
+                        <option key={s} value={s}>{s}</option>
+                      ))
+                    )}
+                  </select>
+                </div>
                 <div className="md:col-span-2 flex gap-2">
                   <button
                     type="submit"
@@ -948,10 +1043,10 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
 
         {activeTab === 'resgates' && (
           <div className="divide-y divide-slate-50 dark:divide-slate-800">
-            {resgates.length === 0 ? (
+            {filteredResgates.length === 0 ? (
               <div className="p-20 text-center text-slate-400 dark:text-slate-500">Nenhum pedido de resgate pendente.</div>
             ) : (
-              resgates.map((resgate) => (
+              filteredResgates.map((resgate) => (
                 <div key={resgate.id} className="p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div className="flex items-start gap-4">
                     <div className="w-12 h-12 rounded-full bg-indigo-50 dark:bg-indigo-900/20 flex items-center justify-center text-indigo-700 dark:text-indigo-400 font-bold flex-shrink-0">
@@ -1086,12 +1181,19 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">Setor</label>
-                  <input
-                    type="text"
-                    value={newUser.setor}
+                  <select
+                    value={newUser.setor || (activeSector !== 'Todos' ? activeSector : 'Agendamento')}
                     onChange={(e) => setNewUser({ ...newUser, setor: e.target.value })}
                     className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
-                  />
+                  >
+                    {activeSector !== 'Todos' ? (
+                      <option value={activeSector}>{activeSector}</option>
+                    ) : (
+                      SETORES.map(s => (
+                        <option key={s} value={s}>{s}</option>
+                      ))
+                    )}
+                  </select>
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">Link da Foto</label>
@@ -1174,12 +1276,16 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase mb-1">Setor</label>
-                  <input
-                    type="text"
+                  <select
                     value={editingUser.setor || ''}
                     onChange={(e) => setEditingUser({ ...editingUser, setor: e.target.value })}
                     className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
-                  />
+                  >
+                    <option value="">Selecione um Setor</option>
+                    {SETORES.map(s => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
+                  </select>
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase mb-1">Link da Foto</label>
@@ -1363,7 +1469,7 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
                     required
                   />
                 </div>
-                <div className="md:col-span-2">
+                <div className="md:col-span-1">
                   <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">Link da Foto</label>
                   <input
                     type="url"
@@ -1372,6 +1478,22 @@ export default function AdminPanel({ userData }: AdminPanelProps) {
                     className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
                     placeholder="https://exemplo.com/imagem.jpg"
                   />
+                </div>
+                <div className="md:col-span-1">
+                  <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">Setor</label>
+                  <select
+                    value={newPrize.setor || (activeSector !== 'Todos' ? activeSector : 'Agendamento')}
+                    onChange={(e) => setNewPrize({ ...newPrize, setor: e.target.value })}
+                    className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                  >
+                    {activeSector !== 'Todos' ? (
+                      <option value={activeSector}>{activeSector}</option>
+                    ) : (
+                      SETORES.map(s => (
+                        <option key={s} value={s}>{s}</option>
+                      ))
+                    )}
+                  </select>
                 </div>
                 <div className="md:col-span-2 flex gap-2 justify-end">
                   <button type="button" onClick={() => setShowPrizeForm(false)} className="px-6 py-2 bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 font-bold rounded-xl border border-slate-200 dark:border-slate-700">Cancelar</button>

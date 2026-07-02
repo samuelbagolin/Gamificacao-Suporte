@@ -29,6 +29,7 @@ export interface Atividade {
   motivo_recusa?: string;
   userName?: string;
   userPhoto?: string;
+  setor?: string;
 }
 
 export interface Premio {
@@ -38,6 +39,7 @@ export interface Premio {
   ativo: boolean;
   foto_url?: string;
   quantidade: number;
+  setor?: string;
 }
 
 export type ResgateStatus = 'pendente' | 'aprovado' | 'entregue';
@@ -50,6 +52,7 @@ export interface Resgate {
   data: Timestamp;
   userName?: string; // Denormalized for display
   premioName?: string; // Denormalized for display
+  setor?: string;
 }
 
 export interface TipoAtividade {
@@ -57,4 +60,5 @@ export interface TipoAtividade {
   label: string;
   value: string;
   credits: number;
+  setor?: string;
 }

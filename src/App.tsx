@@ -22,7 +22,7 @@ import RewardsStore from './components/RewardsStore';
 import Leaderboard from './components/Leaderboard';
 import { LogOut, LayoutDashboard, PlusCircle, Trophy, ShoppingBag, ShieldCheck, Menu, X, Sun, Moon, Key } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { COMPANY_LOGO } from './constants';
+import { COMPANY_LOGO, SETORES } from './constants';
 
 export default function App() {
   const [user, setUser] = useState<FirebaseUser | null>(null);
@@ -31,6 +31,9 @@ export default function App() {
   const [currentTab, setCurrentTab] = useState('dashboard');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
+  const [selectedSector, setSelectedSector] = useState<string>('Todos');
+
+  const activeSector = userData?.tipo === 'admin' ? selectedSector : (userData?.setor || 'Agendamento');
 
   useEffect(() => {
     const handleResize = () => {
@@ -184,12 +187,12 @@ export default function App() {
 
   const renderContent = () => {
     switch (currentTab) {
-      case 'dashboard': return <Dashboard userData={userData} />;
-      case 'activity': return <ActivityForm userData={userData} onComplete={() => setCurrentTab('dashboard')} />;
-      case 'rewards': return <RewardsStore userData={userData} />;
-      case 'leaderboard': return <Leaderboard userData={userData} />;
-      case 'admin': return <AdminPanel userData={userData} />;
-      default: return <Dashboard userData={userData} />;
+      case 'dashboard': return <Dashboard userData={userData} activeSector={activeSector} />;
+      case 'activity': return <ActivityForm userData={userData} activeSector={activeSector} onComplete={() => setCurrentTab('dashboard')} />;
+      case 'rewards': return <RewardsStore userData={userData} activeSector={activeSector} />;
+      case 'leaderboard': return <Leaderboard userData={userData} activeSector={activeSector} />;
+      case 'admin': return <AdminPanel userData={userData} activeSector={activeSector} />;
+      default: return <Dashboard userData={userData} activeSector={activeSector} />;
     }
   };
 
@@ -230,6 +233,22 @@ export default function App() {
                 <span className="font-bold text-xl text-slate-800 dark:text-white tracking-tight">Gamificação CS</span>
               </div>
             </div>
+
+            {userData?.tipo === 'admin' && (
+              <div className="px-6 pb-4 border-b border-slate-100 dark:border-slate-800">
+                <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1">Setor Ativo (Admin)</label>
+                <select
+                  value={selectedSector}
+                  onChange={(e) => setSelectedSector(e.target.value)}
+                  className="w-full text-xs font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
+                >
+                  <option value="Todos">Todos os Setores</option>
+                  {SETORES.map(s => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div className="flex-1 px-4 py-4 space-y-1">
               {filteredTabs.map((tab) => (
