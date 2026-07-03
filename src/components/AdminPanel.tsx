@@ -32,6 +32,7 @@ export default function AdminPanel({ userData, activeSector }: AdminPanelProps) 
   // New User Form
   const [showUserForm, setShowUserForm] = useState(false);
   const [newUser, setNewUser] = useState({ nome: '', email: '', password: '', tipo: 'colaborador' as UserRole, equipe: '', setor: '', foto_url: '', lider_id: '' });
+  const [newUserSetores, setNewUserSetores] = useState<string[]>([]);
 
   // New Activity Type Form
   const [showActivityTypeForm, setShowActivityTypeForm] = useState(false);
@@ -39,6 +40,7 @@ export default function AdminPanel({ userData, activeSector }: AdminPanelProps) 
 
   // Editing states
   const [editingUser, setEditingUser] = useState<User | null>(null);
+  const [editingUserSetores, setEditingUserSetores] = useState<string[]>([]);
   const [editingPrize, setEditingPrize] = useState<Premio | null>(null);
   const [editingActivityType, setEditingActivityType] = useState<TipoAtividade | null>(null);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
@@ -52,9 +54,17 @@ export default function AdminPanel({ userData, activeSector }: AdminPanelProps) 
 
   const filteredActivities = useMemo(() => {
     if (userData?.tipo === 'líder') {
+      const leaderSectors = userData.setores && userData.setores.length > 0 
+        ? userData.setores 
+        : (userData.setor ? userData.setor.split(',').map(s => s.trim()).filter(Boolean) : []);
       return activities.filter(a => {
         const u = allUsers.find(user => user.id === a.user_id);
-        return u && u.lider_id === userData.id;
+        if (!u) return false;
+        if (u.lider_id === userData.id) return true;
+        const userSectors = u.setores && u.setores.length > 0
+          ? u.setores
+          : (u.setor ? u.setor.split(',').map(s => s.trim()).filter(Boolean) : []);
+        return leaderSectors.some(s => userSectors.includes(s));
       });
     }
     return activities;
@@ -62,9 +72,17 @@ export default function AdminPanel({ userData, activeSector }: AdminPanelProps) 
 
   const filteredResgates = useMemo(() => {
     if (userData?.tipo === 'líder') {
+      const leaderSectors = userData.setores && userData.setores.length > 0 
+        ? userData.setores 
+        : (userData.setor ? userData.setor.split(',').map(s => s.trim()).filter(Boolean) : []);
       return resgates.filter(r => {
         const u = allUsers.find(user => user.id === r.user_id);
-        return u && u.lider_id === userData.id;
+        if (!u) return false;
+        if (u.lider_id === userData.id) return true;
+        const userSectors = u.setores && u.setores.length > 0
+          ? u.setores
+          : (u.setor ? u.setor.split(',').map(s => s.trim()).filter(Boolean) : []);
+        return leaderSectors.some(s => userSectors.includes(s));
       });
     }
     return resgates;
@@ -72,9 +90,17 @@ export default function AdminPanel({ userData, activeSector }: AdminPanelProps) 
 
   const filteredHistoryActivities = useMemo(() => {
     if (userData?.tipo === 'líder') {
+      const leaderSectors = userData.setores && userData.setores.length > 0 
+        ? userData.setores 
+        : (userData.setor ? userData.setor.split(',').map(s => s.trim()).filter(Boolean) : []);
       return historyActivities.filter(a => {
         const u = allUsers.find(user => user.id === a.user_id);
-        return u && u.lider_id === userData.id;
+        if (!u) return false;
+        if (u.lider_id === userData.id) return true;
+        const userSectors = u.setores && u.setores.length > 0
+          ? u.setores
+          : (u.setor ? u.setor.split(',').map(s => s.trim()).filter(Boolean) : []);
+        return leaderSectors.some(s => userSectors.includes(s));
       });
     }
     return historyActivities;
@@ -82,9 +108,17 @@ export default function AdminPanel({ userData, activeSector }: AdminPanelProps) 
 
   const filteredHistoryResgates = useMemo(() => {
     if (userData?.tipo === 'líder') {
+      const leaderSectors = userData.setores && userData.setores.length > 0 
+        ? userData.setores 
+        : (userData.setor ? userData.setor.split(',').map(s => s.trim()).filter(Boolean) : []);
       return historyResgates.filter(r => {
         const u = allUsers.find(user => user.id === r.user_id);
-        return u && u.lider_id === userData.id;
+        if (!u) return false;
+        if (u.lider_id === userData.id) return true;
+        const userSectors = u.setores && u.setores.length > 0
+          ? u.setores
+          : (u.setor ? u.setor.split(',').map(s => s.trim()).filter(Boolean) : []);
+        return leaderSectors.some(s => userSectors.includes(s));
       });
     }
     return historyResgates;
@@ -104,9 +138,24 @@ export default function AdminPanel({ userData, activeSector }: AdminPanelProps) 
       let docs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as User));
       setAllUsers(docs);
       if (userData.tipo === 'líder') {
-        docs = docs.filter(u => u.lider_id === userData.id);
-      } else if (activeSector && activeSector !== 'Todos') {
-        docs = docs.filter(u => u.setor === activeSector);
+        const leaderSectors = userData.setores && userData.setores.length > 0 
+          ? userData.setores 
+          : (userData.setor ? userData.setor.split(',').map(s => s.trim()).filter(Boolean) : []);
+        docs = docs.filter(u => {
+          if (u.lider_id === userData.id) return true;
+          const userSectors = u.setores && u.setores.length > 0
+            ? u.setores
+            : (u.setor ? u.setor.split(',').map(s => s.trim()).filter(Boolean) : []);
+          return leaderSectors.some(s => userSectors.includes(s));
+        });
+      }
+      if (activeSector && activeSector !== 'Todos') {
+        docs = docs.filter(u => {
+          const userSectors = u.setores && u.setores.length > 0
+            ? u.setores
+            : (u.setor ? u.setor.split(',').map(s => s.trim()).filter(Boolean) : []);
+          return userSectors.includes(activeSector);
+        });
       }
       setUsers(docs);
     });
@@ -447,13 +496,15 @@ export default function AdminPanel({ userData, activeSector }: AdminPanelProps) 
       await signOutAuth(secondaryAuth);
 
       // Save user data in Firestore with the UID from Auth
+      const finalSetores = newUserSetores.length > 0 ? newUserSetores : [activeSector !== 'Todos' ? activeSector : 'Agendamento'];
       await setDoc(doc(db, 'users', uid), {
         id: uid,
         nome: newUser.nome,
         email: newUser.email,
         tipo: newUser.tipo,
         equipe: newUser.equipe,
-        setor: newUser.setor || (activeSector !== 'Todos' ? activeSector : 'Agendamento'),
+        setor: finalSetores.join(', '),
+        setores: finalSetores,
         foto_url: newUser.foto_url,
         lider_id: newUser.lider_id || null,
         saldo_creditos: 0,
@@ -462,6 +513,7 @@ export default function AdminPanel({ userData, activeSector }: AdminPanelProps) 
 
       alert('Usuário criado com sucesso no Firebase Auth e Firestore!');
       setNewUser({ nome: '', email: '', password: '', tipo: 'colaborador', equipe: '', setor: '', foto_url: '', lider_id: '' });
+      setNewUserSetores([]);
       setShowUserForm(false);
     } catch (err: any) {
       console.error(err);
@@ -529,7 +581,8 @@ export default function AdminPanel({ userData, activeSector }: AdminPanelProps) 
         nome: editingUser.nome,
         email: editingUser.email,
         equipe: editingUser.equipe || '',
-        setor: editingUser.setor || '',
+        setor: editingUserSetores.join(', '),
+        setores: editingUserSetores,
         foto_url: editingUser.foto_url || '',
         tipo: editingUser.tipo,
         lider_id: editingUser.lider_id || null,
@@ -1179,21 +1232,44 @@ export default function AdminPanel({ userData, activeSector }: AdminPanelProps) 
                     className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">Setor</label>
-                  <select
-                    value={newUser.setor || (activeSector !== 'Todos' ? activeSector : 'Agendamento')}
-                    onChange={(e) => setNewUser({ ...newUser, setor: e.target.value })}
-                    className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
-                  >
-                    {activeSector !== 'Todos' ? (
-                      <option value={activeSector}>{activeSector}</option>
+                <div className="md:col-span-2 lg:col-span-3">
+                  <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-2">Setores Selecionados</label>
+                  <div className="flex flex-wrap gap-2 mb-2">
+                    {newUserSetores.length === 0 ? (
+                      <span className="text-xs text-slate-400 italic">Nenhum setor selecionado (será usado o padrão)</span>
                     ) : (
-                      SETORES.map(s => (
-                        <option key={s} value={s}>{s}</option>
+                      newUserSetores.map(s => (
+                        <span key={s} className="px-2 py-1 bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 text-xs font-bold rounded-lg border border-indigo-100 dark:border-indigo-900">
+                          {s}
+                        </span>
                       ))
                     )}
-                  </select>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2">
+                    {SETORES.map(s => {
+                      const isSelected = newUserSetores.includes(s);
+                      return (
+                        <button
+                          key={s}
+                          type="button"
+                          onClick={() => {
+                            if (isSelected) {
+                              setNewUserSetores(newUserSetores.filter(x => x !== s));
+                            } else {
+                              setNewUserSetores([...newUserSetores, s]);
+                            }
+                          }}
+                          className={`px-3 py-2 rounded-xl text-xs font-bold border transition-all text-center ${
+                            isSelected 
+                              ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm' 
+                              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          {s}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">Link da Foto</label>
@@ -1274,18 +1350,44 @@ export default function AdminPanel({ userData, activeSector }: AdminPanelProps) 
                     className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase mb-1">Setor</label>
-                  <select
-                    value={editingUser.setor || ''}
-                    onChange={(e) => setEditingUser({ ...editingUser, setor: e.target.value })}
-                    className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
-                  >
-                    <option value="">Selecione um Setor</option>
-                    {SETORES.map(s => (
-                      <option key={s} value={s}>{s}</option>
-                    ))}
-                  </select>
+                <div className="md:col-span-2 lg:col-span-3">
+                  <label className="block text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase mb-2">Setores Selecionados</label>
+                  <div className="flex flex-wrap gap-2 mb-2">
+                    {editingUserSetores.length === 0 ? (
+                      <span className="text-xs text-slate-400 italic">Nenhum setor selecionado (será vazio)</span>
+                    ) : (
+                      editingUserSetores.map(s => (
+                        <span key={s} className="px-2 py-1 bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 text-xs font-bold rounded-lg border border-indigo-100 dark:border-indigo-900">
+                          {s}
+                        </span>
+                      ))
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2">
+                    {SETORES.map(s => {
+                      const isSelected = editingUserSetores.includes(s);
+                      return (
+                        <button
+                          key={s}
+                          type="button"
+                          onClick={() => {
+                            if (isSelected) {
+                              setEditingUserSetores(editingUserSetores.filter(x => x !== s));
+                            } else {
+                              setEditingUserSetores([...editingUserSetores, s]);
+                            }
+                          }}
+                          className={`px-3 py-2 rounded-xl text-xs font-bold border transition-all text-center ${
+                            isSelected 
+                              ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm' 
+                              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          {s}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase mb-1">Link da Foto</label>
@@ -1384,7 +1486,13 @@ export default function AdminPanel({ userData, activeSector }: AdminPanelProps) 
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-2">
                           <button 
-                            onClick={() => setEditingUser(user)}
+                            onClick={() => {
+                              setEditingUser(user);
+                              const sectors = user.setores && user.setores.length > 0
+                                ? user.setores
+                                : (user.setor ? user.setor.split(',').map(s => s.trim()).filter(Boolean) : []);
+                              setEditingUserSetores(sectors);
+                            }}
                             className="p-2 text-slate-400 hover:text-indigo-600 transition-colors"
                             title="Editar Usuário"
                           >

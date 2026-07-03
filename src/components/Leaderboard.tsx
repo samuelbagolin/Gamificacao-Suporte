@@ -20,9 +20,26 @@ export default function Leaderboard({ userData, activeSector }: LeaderboardProps
       
       let filtered = docs;
       if (userData?.tipo === 'líder') {
-        filtered = docs.filter(u => u.lider_id === userData.id);
-      } else if (activeSector && activeSector !== 'Todos') {
-        filtered = docs.filter(u => u.setor === activeSector);
+        const leaderSectors = userData.setores && userData.setores.length > 0 
+          ? userData.setores 
+          : (userData.setor ? userData.setor.split(',').map(s => s.trim()).filter(Boolean) : []);
+        filtered = docs.filter(u => {
+          if (u.id === userData.id) return true; // Include the leader themselves
+          if (u.lider_id === userData.id) return true;
+          const userSectors = u.setores && u.setores.length > 0
+            ? u.setores
+            : (u.setor ? u.setor.split(',').map(s => s.trim()).filter(Boolean) : []);
+          return leaderSectors.some(s => userSectors.includes(s));
+        });
+      }
+      
+      if (activeSector && activeSector !== 'Todos') {
+        filtered = filtered.filter(u => {
+          const userSectors = u.setores && u.setores.length > 0
+            ? u.setores
+            : (u.setor ? u.setor.split(',').map(s => s.trim()).filter(Boolean) : []);
+          return userSectors.includes(activeSector);
+        });
       }
         
       // Sort desc by points

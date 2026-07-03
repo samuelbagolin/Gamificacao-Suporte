@@ -8,7 +8,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import React from 'react';
 import { onAuthStateChanged, User as FirebaseUser, signOut, updatePassword } from 'firebase/auth';
 import { doc, getDoc, setDoc, onSnapshot, collection, addDoc, updateDoc } from 'firebase/firestore';
@@ -33,7 +33,33 @@ export default function App() {
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
   const [selectedSector, setSelectedSector] = useState<string>('Todos');
 
-  const activeSector = userData?.tipo === 'admin' ? selectedSector : (userData?.setor || 'Agendamento');
+  const userSectorsList = useMemo(() => {
+    if (!userData) return [];
+    if (userData.tipo === 'admin') return SETORES;
+    return userData.setores && userData.setores.length > 0 
+      ? userData.setores 
+      : (userData.setor ? userData.setor.split(',').map(s => s.trim()).filter(Boolean) : []);
+  }, [userData]);
+
+  const activeSector = selectedSector;
+
+  useEffect(() => {
+    if (!userData) return;
+    if (userData.tipo === 'admin') {
+      // Keep selectedSector as is
+    } else {
+      const sectors = userData.setores && userData.setores.length > 0 
+        ? userData.setores 
+        : (userData.setor ? userData.setor.split(',').map(s => s.trim()).filter(Boolean) : []);
+      if (sectors.length === 1) {
+        setSelectedSector(sectors[0]);
+      } else if (sectors.length > 1) {
+        setSelectedSector('Todos');
+      } else {
+        setSelectedSector('Agendamento');
+      }
+    }
+  }, [userData]);
 
   useEffect(() => {
     const handleResize = () => {
@@ -91,6 +117,13 @@ export default function App() {
             if (firebaseUser.email && data.email !== firebaseUser.email) {
               await updateDoc(userDocRef, { email: firebaseUser.email });
               data.email = firebaseUser.email;
+            }
+            
+            // Force default admin email to be admin
+            const isDefaultAdmin = firebaseUser.email?.toLowerCase() === 'samuel.bagolin@setuptecnologia.com.br';
+            if (isDefaultAdmin && data.tipo !== 'admin') {
+              await updateDoc(userDocRef, { tipo: 'admin' });
+              data.tipo = 'admin';
             }
             
             // Seed prizes if admin
@@ -234,16 +267,18 @@ export default function App() {
               </div>
             </div>
 
-            {userData?.tipo === 'admin' && (
+            {(userData?.tipo === 'admin' || userSectorsList.length > 1) && (
               <div className="px-6 pb-4 border-b border-slate-100 dark:border-slate-800">
-                <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1">Setor Ativo (Admin)</label>
+                <label className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1">
+                  Setor Ativo ({userData?.tipo === 'admin' ? 'Admin' : 'Meus Setores'})
+                </label>
                 <select
                   value={selectedSector}
                   onChange={(e) => setSelectedSector(e.target.value)}
                   className="w-full text-xs font-bold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500 dark:text-white"
                 >
                   <option value="Todos">Todos os Setores</option>
-                  {SETORES.map(s => (
+                  {userSectorsList.map(s => (
                     <option key={s} value={s}>{s}</option>
                   ))}
                 </select>

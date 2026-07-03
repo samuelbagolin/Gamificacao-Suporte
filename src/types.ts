@@ -9,6 +9,7 @@ export interface User {
   tipo: UserRole;
   equipe?: string;
   setor?: string;
+  setores?: string[];
   saldo_creditos: number;
   pontos_totais: number;
   foto_url?: string;
