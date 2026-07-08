@@ -18,13 +18,14 @@ export default function Leaderboard({ userData, activeSector }: LeaderboardProps
     const unsubscribe = onSnapshot(collection(db, 'users'), (snapshot) => {
       const docs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as User));
       
-      let filtered = docs;
+      // Only collaborators participate in the leaderboard
+      let filtered = docs.filter(u => u.tipo === 'colaborador');
+      
       if (userData?.tipo === 'líder') {
         const leaderSectors = userData.setores && userData.setores.length > 0 
           ? userData.setores 
           : (userData.setor ? userData.setor.split(',').map(s => s.trim()).filter(Boolean) : []);
-        filtered = docs.filter(u => {
-          if (u.id === userData.id) return true; // Include the leader themselves
+        filtered = filtered.filter(u => {
           if (u.lider_id === userData.id) return true;
           const userSectors = u.setores && u.setores.length > 0
             ? u.setores
